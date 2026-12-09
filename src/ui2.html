@@ -63,6 +63,7 @@ textarea{width:100%;resize:vertical}
 ul.msgs{margin:6px 0 0;padding-left:18px;font-size:13px} ul.msgs li{margin:2px 0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .stat{background:var(--sunk);border-radius:8px;padding:9px 12px}.stat b{display:block;font-size:21px}.stat span{font-size:12px;color:var(--muted)}
+.cgrp{margin-top:14px}.cgh{font-size:15px;margin:0 0 6px}
 .stat.bad b{color:var(--danger)}
 /* Tờ lịch */
 .day{display:grid;grid-template-columns:92px minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
@@ -523,14 +524,14 @@ function otBadge(r) { return r.level === 'over' ? '<span class="pill returned">V
 function viewOt(px, u, h, ed) {
   const rows = otRows(u, h, ctx()); const lim = S.org.limits || { month: 40, year: 300 }; const dis = ed ? '' : 'disabled';
   const mon = h.days.length ? `tháng ${+h.days[0].date.slice(5, 7)}` : 'tháng';
-  return `<section class="card stack"><h2>Giờ làm thêm của nhân sự trực lễ</h2>
+  return `<section class="card stack"><div class="row between"><h2>Giờ làm thêm của nhân sự trực lễ</h2><button class="btn sm" data-act="hist">Tra cứu lịch sử trực lễ</button></div>
     <p class="hint">Nhập số giờ làm thêm <b>đã có đến trước dịp lễ</b> của từng người. Ứng dụng tự cộng giờ làm thêm dịp lễ: mỗi ca trực 12 giờ tính <b>${fh(otHours(S.org).ca)} giờ</b>; <b>ca đêm đầu tiên</b> (${h.days.length ? dm(h.days[0].date) : ''}) tính <b>${fh(otHours(S.org).first)} giờ</b>; cán bộ PX trực ca ngày ${fh(otHours(S.org).canbo)} giờ. Danh sách gồm người trong lịch ca trực, cán bộ trực, tăng cường và huy động.</p>
     ${(() => { const d0 = h.days.length ? h.days[0].date : ''; const [yy, mm] = d0 ? d0.split('-') : ['', '']; return d0 ? `<div class="notice stack" style="gap:4px">
       <span><b>Lũy kế tháng ${+mm}:</b> tổng giờ làm thêm từ ngày 01/${mm}/${yy} đến trước ngày trực lễ (${dm(d0)}). Dùng để so với giới hạn ${lim.month} giờ/tháng.</span>
       <span><b>Lũy kế năm:</b> tổng giờ làm thêm từ 01/01/${yy} đến trước ngày trực lễ, đã bao gồm cả tháng ${+mm}. Dùng để so với giới hạn ${lim.year} giờ/năm.</span>
       <span>Người chưa làm thêm thì ghi <b>0</b>, không để trống.</span></div>` : ''; })()}
     ${rows.length ? `<div class="tbl scroll"><table class="list"><thead><tr><th>Họ và tên</th><th>Chức danh</th><th class="num">Giờ làm thêm dịp lễ</th><th class="num">Lũy kế ${mon}</th><th class="num">Lũy kế năm</th><th class="num">Phát sinh khác</th><th class="num">Tổng tháng</th><th class="num">Tổng năm</th><th>Trạng thái</th><th>Ghi chú</th></tr></thead><tbody>
-    ${rows.map(r => `<tr class="${r.level === 'over' ? 'over' : r.level === 'near' ? 'near' : ''}"><td><b>${esc(r.s.name)}</b><br><span class="hint">${esc(r.sid)}</span></td><td>${esc(r.s.title)}</td>
+    ${rows.map(r => `<tr class="${r.level === 'over' ? 'over' : r.level === 'near' ? 'near' : ''}"><td><button class="linkbtn" data-act="hist" data-sid="${esc(r.sid)}" title="Xem các dịp lễ đã trực trong năm"><b>${esc(r.s.name)}</b></button><br><span class="hint">${esc(r.sid)}</span></td><td>${esc(r.s.title)}</td>
       <td class="num" title="${esc(r.items.join(', '))}">${fh(r.duty)}</td>
       <td class="num"><input id="otm_${esc(r.sid)}" type="number" min="0" step="0.5" value="${r.m ?? ''}" data-ch="ot" data-f="m" data-px="${px}" data-sid="${esc(r.sid)}" ${dis}></td>
       <td class="num"><input id="oty_${esc(r.sid)}" type="number" min="0" step="0.5" value="${r.y ?? ''}" data-ch="ot" data-f="y" data-px="${px}" data-sid="${esc(r.sid)}" ${dis}></td>
@@ -861,18 +862,68 @@ function viewLead() {
 }
 
 /* ===== Quản trị: giờ làm thêm toàn Công ty ===== */
+/* ===== Tra cứu lịch sử trực lễ của một người trong năm ===== */
+async function loadHolUnits(hid) {
+  S.histCache = S.histCache || {};
+  if (hid === S.cur) return S.units;
+  if (S.histCache[hid]) return S.histCache[hid];
+  let u = {};
+  if (S.mode === 'db' && db) { const snap = await db.collection(`holidays/${hid}/units`).get(); snap.docs.forEach(d => { u[d.id] = d.data(); }); }
+  else u = clone((loadLocal().unitsBy || {})[hid] || {});
+  S.histCache[hid] = u; return u;
+}
+function personHistory(sid, year, unitsBy) {
+  const out = [];
+  Object.values(S.holidays).filter(h => (h.days || []).some(d => d.date.startsWith(String(year)))).forEach(h => {
+    const units = unitsBy[h.id] || {}; const items = [];
+    PX.forEach(p => { const raw = units[p.id]; if (!raw) return; const u = normUnit(clone(raw), p.id);
+      h.days.forEach(day => {
+        caList(day).forEach(c => (u.groups || ['']).forEach((g, gi) => ((u.roster || {})[rkey(day.date, c, gi)] || []).forEach(e => { if (e.sid !== sid) return;
+          items.push({ date: day.date, c, what: `${caLabel(c)}${g ? ' · ' + g : ''}`, unit: p.short, nt: !!e.nt, kind: e.k, ot: e.k === 'eps' ? shiftOt(h, day, c, S.org) : 0 }); })));
+        if (u.canbo && u.canbo[day.date] === sid) items.push({ date: day.date, c: '', what: 'Cán bộ phân xưởng trực (điện thoại)', unit: p.short, ot: day.ca1 ? otHours(S.org).canbo : 0 });
+        [['tc', 'Trực tăng cường'], ['hd', 'Huy động đột xuất']].forEach(([k, lb]) => Object.entries(u[k] || {}).forEach(([key, l]) => { if (!key.startsWith(day.date) || !Array.isArray(l)) return; l.forEach(e => { if (e.sid === sid) items.push({ date: day.date, c: '', what: lb, unit: p.short, ot: 0 }); }); }));
+      }); });
+    const L = (units.lead || {}).lead || h.lead || {};
+    h.days.forEach(day => { const x = L[day.date] || {}; if (x.ld === sid) items.push({ date: day.date, c: '', what: 'Lãnh đạo Công ty trực', unit: 'Lãnh đạo EPS', ot: 0 }); if (x.cb === sid) items.push({ date: day.date, c: '', what: 'Cán bộ Văn phòng trực', unit: 'Các Phòng', ot: 0 }); });
+    if (items.length) { items.sort((a, b) => (a.date + a.c).localeCompare(b.date + b.c)); let ot = 0; PX.forEach(p => { if (units[p.id]) { const x = dutyMap(normUnit(clone(units[p.id]), p.id), h, S.org).get(sid); if (x) ot += x.h; } }); out.push({ h, items, shifts: items.filter(i => i.c).length, ot }); }
+  });
+  return out.sort((a, b) => ((a.h.days[0] || {}).date || '').localeCompare((b.h.days[0] || {}).date || ''));
+}
+function histYears() { const ys = new Set(); Object.values(S.holidays).forEach(h => (h.days || []).forEach(d => ys.add(+d.date.slice(0, 4)))); ys.add(new Date().getFullYear()); return [...ys].sort((a, b) => b - a); }
+async function openHist(sid) {
+  const year = (S.panel && S.panel.type === 'hist' && S.panel.year) || +((H() && H().days[0] && H().days[0].date.slice(0, 4)) || new Date().getFullYear());
+  S.panel = { type: 'hist', sid: sid || '', year, q: '', loading: true }; render();
+  try { const hs = Object.values(S.holidays).filter(h => (h.days || []).some(d => d.date.startsWith(String(year)))); for (const h of hs) await loadHolUnits(h.id); }
+  catch (e) { toast('Không tải được dữ liệu các dịp lễ: ' + (e.message || e)); }
+  if (S.panel && S.panel.type === 'hist') { S.panel.loading = false; render(); }
+}
+function histDrawer(P) {
+  const s2 = P.sid && IDX.get(P.sid); const q = normName(P.q || '');
+  const cands = !s2 && q.length >= 2 ? STAFF.filter(x => normName(x.name).includes(q) || x.id.toLowerCase().includes(q)).slice(0, 30) : [];
+  let body = '';
+  if (!s2) body = `<p class="hint">Gõ họ tên hoặc số hiệu để tìm người.</p>${cands.map(x => `<button class="cand" data-act="histPick" data-sid="${esc(x.id)}"><span class="grow"><b>${esc(x.name)}</b><small>${esc([x.id, x.title, x.dept].filter(Boolean).join(' · '))}</small></span></button>`).join('')}`;
+  else if (P.loading) body = '<p class="hint">Đang tải dữ liệu các dịp lễ…</p>';
+  else { const hist = personHistory(s2.id, P.year, Object.assign({}, S.histCache, { [S.cur]: S.units }));
+    const tot = hist.reduce((a, x) => a + x.shifts, 0), ot = hist.reduce((a, x) => a + x.ot, 0);
+    body = `<div class="row" style="gap:10px;flex-wrap:wrap"><div class="stat"><b>${hist.length}</b><span>Dịp lễ đã trực</span></div><div class="stat"><b>${tot}</b><span>Ca trực 12 giờ</span></div><div class="stat"><b>${fh(ot)}</b><span>Giờ làm thêm trực lễ</span></div></div>
+      ${hist.length ? hist.map(x => `<div class="cgrp"><h3 class="cgh">${esc(x.h.name)} <span class="hint">(${x.shifts} ca · ${fh(x.ot)} giờ làm thêm)</span></h3><table class="list"><tbody>${x.items.map(i => `<tr><td style="white-space:nowrap">${wdShort(i.date)} ${dmy(i.date)}${amNote(i.date, x.h)}</td><td>${esc(i.what)}${i.nt ? ' <span class="badge">NT</span>' : ''}${i.kind === 'sctx' ? ' <span class="badge k">Ca SCTX</span>' : ''}</td><td>${esc(i.unit)}</td></tr>`).join('')}</tbody></table></div>`).join('') : `<p class="hint">Năm ${P.year} người này chưa có tên trong lịch trực lễ nào.</p>`}`; }
+  return `<div class="scrim" data-act="close"></div><aside class="drawer" role="dialog" aria-label="Lịch sử trực lễ"><div class="row between"><div><h2>Lịch sử trực lễ</h2><p class="hint">Các dịp lễ trong năm mà một người có tên trong lịch trực.</p></div><button class="btn sm" data-act="close">Đóng</button></div>
+    <div class="row" style="gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="field grow"><span>Nhân sự</span>${s2 ? `<div class="row" style="gap:8px"><b>${esc(s2.name)}</b><span class="hint">${esc([s2.id, s2.title, s2.dept].join(' · '))}</span><button class="btn sm" data-act="histPick" data-sid="">Đổi người</button></div>` : `<input id="histq" type="search" placeholder="Họ tên hoặc số hiệu" value="${esc(P.q || '')}" data-in="histQ" autocomplete="off">`}</label>
+      <label class="field"><span>Năm</span><select id="histy" data-ch="histYear">${histYears().map(y => `<option ${y === P.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label></div>
+    <div class="body">${body}</div></aside>`;
+}
 function viewOtAll() {
   const h = H(); const c = ctx(); const lim = S.org.limits || { month: 40, year: 300 }; const q = S.q.ot.trim().toLowerCase();
   let rows = []; PX.forEach(p => otRows(U(p.id), h, c).forEach(r => rows.push(Object.assign(r, { p }))));
   const all = rows.length, over = rows.filter(r => r.level === 'over').length, near = rows.filter(r => r.level === 'near').length, miss = rows.filter(r => r.level === 'missing').length;
   rows = rows.filter(r => (!S.otPx || r.p.id === S.otPx) && (!S.otOnly || r.level === 'over' || r.level === 'near') && (!q || (r.s.name + ' ' + r.sid).toLowerCase().includes(q)));
-  return `<section class="card stack"><div class="row between"><h2>Giờ làm thêm nhân sự trực lễ</h2><button class="btn" data-act="export" data-v="OT">Xuất Excel</button></div>
+  return `<section class="card stack"><div class="row between"><h2>Giờ làm thêm nhân sự trực lễ</h2><div class="row" style="gap:6px"><button class="btn" data-act="hist">Tra cứu lịch sử trực lễ</button><button class="btn" data-act="export" data-v="OT">Xuất Excel</button></div></div>
     <div class="stats"><div class="stat"><b>${all}</b><span>Người trực (nhân sự EPS)</span></div><div class="stat ${over ? 'bad' : ''}"><b>${over}</b><span>Vượt ${lim.month} giờ/tháng hoặc ${lim.year} giờ/năm</span></div><div class="stat"><b>${near}</b><span>Sát giới hạn</span></div><div class="stat ${miss ? 'bad' : ''}"><b>${miss}</b><span>Phân xưởng chưa nhập số liệu</span></div></div>
     <div class="row"><input id="qot" type="search" class="grow" placeholder="Tìm người" value="${esc(S.q.ot)}" data-in="qot">
       <select id="otpx" data-ch="otPx"><option value="">Tất cả phân xưởng</option>${PX.map(p => `<option value="${p.id}" ${S.otPx === p.id ? 'selected' : ''}>${esc(p.short)}</option>`).join('')}</select>
       <label class="hint row" style="gap:6px"><input id="otonly" type="checkbox" ${S.otOnly ? 'checked' : ''} data-ch="otOnly"> Chỉ người vượt / sát giới hạn</label></div>
     <div class="tbl scroll"><table class="list"><thead><tr><th>Họ và tên</th><th>Đơn vị</th><th class="num">Giờ làm thêm dịp lễ</th><th class="num">Lũy kế tháng</th><th class="num">Lũy kế năm</th><th class="num">Phát sinh</th><th class="num">Tổng tháng</th><th class="num">Tổng năm</th><th>Trạng thái</th></tr></thead><tbody>
-    ${rows.map(r => `<tr class="${r.level === 'over' ? 'over' : r.level === 'near' ? 'near' : ''}"><td><b>${esc(r.s.name)}</b><br><span class="hint">${esc(r.s.title)}</span></td><td>${esc(r.p.short)}</td><td class="num">${fh(r.duty)}</td><td class="num">${fh(r.m)}</td><td class="num">${fh(r.y)}</td><td class="num">${fh(r.x || 0)}</td><td class="num"><b>${fh(r.totM)}</b></td><td class="num"><b>${fh(r.totY)}</b></td><td>${otBadge(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">Không có ai.</td></tr>'}
+    ${rows.map(r => `<tr class="${r.level === 'over' ? 'over' : r.level === 'near' ? 'near' : ''}"><td><button class="linkbtn" data-act="hist" data-sid="${esc(r.sid)}" title="Xem các dịp lễ đã trực trong năm"><b>${esc(r.s.name)}</b></button><br><span class="hint">${esc(r.s.title)}</span></td><td>${esc(r.p.short)}</td><td class="num">${fh(r.duty)}</td><td class="num">${fh(r.m)}</td><td class="num">${fh(r.y)}</td><td class="num">${fh(r.x || 0)}</td><td class="num"><b>${fh(r.totM)}</b></td><td class="num"><b>${fh(r.totY)}</b></td><td>${otBadge(r)}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">Không có ai.</td></tr>'}
     </tbody></table></div></section>`;
 }
 
@@ -946,6 +997,7 @@ function renderOverlay() {
   if (P.type === 'prjImp') { o.innerHTML = prjImpDrawer(P); return; }
   if (P.type === 'repPrev') { o.innerHTML = repPrevDrawer(P); return; }
   if (P.type === 'prjView') { o.innerHTML = prjViewDrawer(P); return; }
+  if (P.type === 'hist') { o.innerHTML = histDrawer(P); return; }
   if (P.type === 'file') { const f = S.files[P.id] || {}; const isPdf = /pdf/.test(f.type || '');
     o.innerHTML = `<div class="scrim" data-act="close"></div><aside class="drawer" role="dialog" aria-label="Xem văn bản" style="width:min(900px,100vw)"><div class="row between"><div class="grow"><h2>${esc(f.title || f.name || '')}</h2><p class="hint">${esc(f.name || '')}</p></div><button class="btn sm" data-act="dlFile" data-id="${esc(P.id)}">Tải về</button><button class="btn sm" data-act="close">Đóng</button></div>
       <div class="preview">${P.err ? `<p class="hint">${esc(P.err)}</p>` : !P.url ? '<p class="hint">Đang mở văn bản…</p>' : isPdf ? `<iframe src="${P.url}" title="${esc(f.name)}"></iframe>` : `<img src="${P.url}" alt="${esc(f.title || f.name)}">`}</div>
@@ -1000,6 +1052,8 @@ function outForm(e, gc, u) {
 function mutUnit(px, fn) { const u = px === 'lead' ? LU() : clone(U(px)); fn(u); saveUnit(px, u); }
 function mutHol(fn) { const h = clone(H()); fn(h); saveHoliday(h); }
 const ACT = {
+  hist: el => openHist(el.dataset.sid || ''),
+  histPick: el => { if (el.dataset.sid) { S.panel.sid = el.dataset.sid; openHist(el.dataset.sid); } else { S.panel.sid = ''; S.panel.q = ''; render(); setTimeout(() => { const i = E('histq'); if (i) i.focus(); }, 30); } },
   extFix: el => { const sid = el.dataset.sid || (E(el.dataset.sel) || {}).value; if (!sid) { toast('Chọn đúng người trong danh sách trùng tên trước.'); return; } extFix(el.dataset.px, el.dataset.kind, el.dataset.key, +el.dataset.i, sid, el.dataset.to); toast('Đã chuyển thành ' + KINDS[el.dataset.to] + '.'); },
   extFixAll: () => { const h = H(), c = ctx(); let n = 0; PX.forEach(p => { const hs = extNameHits(U(p.id), h, c).filter(x => x.pick); if (!hs.length) return; mutUnit(p.id, u => { hs.forEach(x => { const l = (u[x.kind] || {})[x.key]; const e = l && l[x.i]; if (!e || e.sid) return; const nn = { k: 'sctx', sid: x.pick.id }; ['nt', 'g', 'c', 'note'].forEach(f => { if (e[f] != null) nn[f] = e[f]; }); l[x.i] = nn; n++; }); }); }); toast(`Đã chuyển ${n} người thành Ca SCTX.`); },
   repUnit: el => { const px = el.dataset.px, k = el.dataset.k, key = curRepKey(); const pl = PLANTS.find(p => p.k === k); const cur = plantVal(allUnits(), H(), key, k).v; const us = unitStates(pl, cur); const note = repNoteOf(pl, cur);
@@ -1118,6 +1172,7 @@ const ACT = {
 };
 const setPath = (o, path, v) => { const ks = path.split('.'); let x = o; ks.slice(0, -1).forEach(k => { x[k] = x[k] ?? (isNaN(+k) ? {} : []); x = x[k]; }); x[ks[ks.length - 1]] = v; };
 const CH = {
+  histYear: el => { S.panel.year = +el.value; openHist(S.panel.sid); },
   repRepNote: el => { const px = el.dataset.px, k = el.dataset.k, key = curRepKey(); const pl = PLANTS.find(p => p.k === k); const cur = plantVal(allUnits(), H(), key, k).v; const us = unitStates(pl, cur); const note = el.value.trim();
     mutRep(px, key, r => { r.plants = r.plants || {}; r.plants[k] = Object.assign({}, cur, unitStrings(pl, us, note), { units: us, repNote: note, ts: Date.now() }); }); },
   repPlant: el => { const px = el.dataset.px, k = el.dataset.k, date = curRepKey(); const cur = plantVal(allUnits(), H(), date, k).v; mutRep(px, date, r => { r.plants = r.plants || {}; const e = Object.assign({}, cur, r.plants[k] || {}); delete e.ts; if (['run', 'sb', 'rep'].includes(el.dataset.f)) { delete e.units; delete e.repNote; } e[el.dataset.f] = el.value.trim() || '-'; e.ts = Date.now(); r.plants[k] = e; }); },
@@ -1164,7 +1219,7 @@ const CH = {
     else if (/^(limits|hours)\./.test(f)) v = +v; else v = v.trim();
     if (/^groups\.\d+$/.test(f)) S.org.groups[+f.split('.')[1]].people = v; else setPath(S.org, f, v); saveOrg(); }
 };
-const INP = { qcand: el => { S.q.cand = el.value; renderOverlay(); const n = E('qcand'); if (n) { n.focus(); n.setSelectionRange(el.value.length, el.value.length); } }, qdir: el => { S.q.dir = el.value; render(); }, qot: el => { S.q.ot = el.value; render(); } };
+const INP = { histQ: el => { S.panel.q = el.value; renderOverlay(); const n = E('histq'); if (n) { n.focus(); n.setSelectionRange(el.value.length, el.value.length); } }, qcand: el => { S.q.cand = el.value; renderOverlay(); const n = E('qcand'); if (n) { n.focus(); n.setSelectionRange(el.value.length, el.value.length); } }, qdir: el => { S.q.dir = el.value; render(); }, qot: el => { S.q.ot = el.value; render(); } };
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); const act = el && el.dataset.act;
