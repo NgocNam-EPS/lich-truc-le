@@ -224,7 +224,7 @@ const DEFAULT_ORG = /*ORG*/{};
 <script>
 /* ===== Trạng thái ===== */
 const S = {
-  mode: 'loading', me: null, accountsLoaded: false, accounts: [], outside: {}, projects: {}, prjHideDone: true, prjF: { px: '', type: '', st: '' }, files: {}, busy: null, org: clone(DEFAULT_ORG), holidays: {}, units: {}, phones: {},
+  mode: 'loading', me: null, accountsLoaded: false, accounts: [], outside: {}, projects: {}, prjHideDone: true, prjF: { px: '', type: '', st: 'dang' }, files: {}, busy: null, org: clone(DEFAULT_ORG), holidays: {}, units: {}, phones: {},
   cur: null, tab: null, pxSel: 'cc-pm', pxTab: 'roster', panel: null, armed: null, saveState: 'idle', saveErr: '',
   q: { cand: '', ot: '', dir: '' }, otPx: '', otOnly: false, candAll: false, candKind: 'eps', newCreds: null, canWrite: null
 };
@@ -794,7 +794,7 @@ function viewPrjAll() {
     <div class="tbl scroll"><table class="list"><thead><tr><th>Phân xưởng</th><th>Công trình</th><th>Loại</th><th>Thời gian</th><th>Trạng thái</th><th>Nhân sự</th></tr></thead><tbody>
     ${list.map(p => { const st = PRJ_ST[prjStatus(p, today)]; const ms = ntFirst(p.members || []);
       return `<tr><td><b>${esc(PXI[p.px] ? PXI[p.px].short : p.px)}</b></td><td><button class="linkbtn" data-act="prjView" data-px="${p.px}" data-id="${esc(p.id)}" title="${isAdmin() ? 'Sửa, xóa công trình' : 'Xem danh sách nhân sự'}"><b>${esc(p.name)}</b></button>${p.site ? `<br><span class="hint">${esc(p.site)}</span>` : ''}${prjOverlapHol(p) ? '<br><span class="pill returned">Trùng dịp lễ</span>' : ''}</td><td>${esc(p.type)}</td><td style="white-space:nowrap">${p.from ? dmy(p.from) : '…'} – ${p.to ? dmy(p.to) : '…'}</td><td><span class="pill ${st[1]}">${st[0]}</span></td>
-        <td><button class="linkbtn" data-act="prjView" data-px="${p.px}" data-id="${esc(p.id)}"><b>${ms.length} người</b></button>${ms.length ? `<div class="pgsum" style="margin-top:4px">${prjGroups(p.px, ms).map(x => `<span class="pgchip"><b>${x.l.length}</b> ${esc(x.d)}</span>`).join('')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="hint">Chưa có công trình.</td></tr>'}
+        <td><button class="linkbtn" data-act="prjView" data-px="${p.px}" data-id="${esc(p.id)}"><b>${ms.length} người</b></button>${ms.length ? `<div class="pgsum" style="margin-top:4px">${prjGroups(p.px, ms).map(x => `<span class="pgchip"><b>${x.l.length}</b> ${esc(x.d)}</span>`).join('')}</div>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="6" class="hint">${F.st === 'dang' ? 'Hiện không có công trình đang thực hiện. Chọn "Mọi trạng thái" để xem cả các công trình sắp thực hiện và đã kết thúc.' : 'Không có công trình phù hợp bộ lọc.'}</td></tr>`}
     </tbody></table></div></section>`;
 }
 
