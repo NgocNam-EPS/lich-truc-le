@@ -68,6 +68,8 @@ ul.msgs{margin:6px 0 0;padding-left:18px;font-size:13px} ul.msgs li{margin:2px 0
 .day{display:grid;grid-template-columns:92px minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .leaf{background:var(--holiday-soft);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 6px;text-align:center;gap:2px}
 .leaf .m{background:var(--holiday);color:#fff;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:2px 8px}
+.leaf .am{font-size:11px;color:var(--holiday);font-weight:600;margin-top:2px;text-align:center;line-height:1.2}
+.mx .am,td .am{font-size:11.5px;color:var(--holiday);font-weight:600}
 .leaf .d{font-size:38px;font-weight:700;color:var(--holiday);line-height:1.1}.leaf .w{font-size:12px;font-weight:600}
 .daybody{padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
@@ -409,7 +411,7 @@ function viewPx(px, tab) {
   const h = H(), u = U(px), ck = checkUnit(u, h, ctx()); const ed = editableUnit(px);
   const head = `<section class="card stack">
     <div class="row between"><div class="grow"><h2>${esc(PXI[px].name)} · ${esc(h.name)}</h2>
-      <p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dm(d.date)}${!d.ca1 ? ' (từ 19h)' : ''}`).join(' · ')}</p></div>
+      <p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dm(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h)' : ''}`).join(' · ')}</p></div>
       <div class="row">${statusPill(u.status)}<button class="btn" data-act="exportPx" data-px="${px}" title="Tải file Excel lịch trực của phân xưởng">Xuất Excel</button>${statusActions(px, u, ck)}</div></div>
     ${u.status === 'returned' && u.note ? `<p class="notice bad">Lý do trả lại: ${esc(u.note)}</p>` : ''}
     ${u.status === 'submitted' && !isAdmin() ? '<p class="notice">Đã gửi duyệt. Muốn sửa, bấm "Rút lại để sửa".</p>' : ''}
@@ -431,7 +433,7 @@ function statusActions(px, u, ck) {
   if (isAdmin() && u.status === 'approved') b.push(`<button class="btn" data-act="withdraw" data-px="${px}">Mở lại</button>`);
   return b.join('');
 }
-function leaf(date) { const d = pd(date); return `<div class="leaf"><span class="m">Thg ${d.getUTCMonth() + 1}</span><span class="d">${String(d.getUTCDate()).padStart(2, '0')}</span><span class="w">${wdLong(date)}</span></div>`; }
+function leaf(date) { const d = pd(date); return `<div class="leaf"><span class="m">Thg ${d.getUTCMonth() + 1}</span><span class="d">${String(d.getUTCDate()).padStart(2, '0')}</span><span class="w">${wdLong(date)}</span>${isTetHol(H()) ? `<span class="am">${esc(lunarText(date))}</span>` : ''}</div>`; }
 function chip(e, path, ed, i, showNt = true) {
   const c = ctx(); const s = e.sid && IDX.get(e.sid); const ph = personPhone(e, c);
   const sub = [s ? s.title : (e.k === 'os' ? 'Outsource' + (e.trade ? ' · ' + e.trade : '') : 'Thuê ngoài'), ph].filter(Boolean).join(' · ');
@@ -628,7 +630,7 @@ function viewDash() {
   const top = ot.filter(r => r.totY != null).sort((a, b) => b.totY - a.totY).slice(0, 15); const maxY = Math.max(lim.year, ...top.map(r => r.totY));
   const byPx = PX.map(p => { const rs = ot.filter(r => r.p.id === p.id); return { p, n: rs.length, over: rs.filter(r => r.level === 'over').length, near: rs.filter(r => r.level === 'near').length, miss: rs.filter(r => r.level === 'missing').length }; });
   return `<section class="card"><div class="hero">
-    <div class="stack"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')} · Ca ngày 07h00–19h00, ca đêm 19h00–07h00</p></div>
+    <div class="stack"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')} · Ca ngày 07h00–19h00, ca đêm 19h00–07h00</p></div>
       <div class="stack" style="gap:6px"><div class="row between"><b>Tiến độ lập lịch</b><span class="hint">${cnt('approved')}/${units.length} đơn vị đã duyệt</span></div>
         <div class="prog"><i style="width:${pct(cnt('approved'))};background:var(--ok)"></i><i style="width:${pct(cnt('submitted'))};background:var(--warn)"></i><i style="width:${pct(cnt('returned'))};background:var(--danger)"></i></div>
         <div class="legend"><span style="--c:var(--ok)">Đã duyệt ${cnt('approved')}</span><span style="--c:var(--warn)">Chờ duyệt ${cnt('submitted')}</span><span style="--c:var(--danger)">Trả lại ${cnt('returned')}</span><span style="--c:var(--line)">Đang nhập ${cnt('draft')}</span></div>
@@ -638,7 +640,7 @@ function viewDash() {
   </div></section>
   <section class="card stack"><div class="row between"><h2>Lịch trực các phân xưởng</h2><div class="legend"><span style="--c:var(--ok-soft)">Đã có nhóm trưởng</span><span style="--c:var(--sunk)">Có người, chưa chọn NT</span><span style="--c:var(--warn-soft)">Theo lịch tăng cường</span><span style="--c:var(--holiday-soft)">Chưa có người</span></div></div>
     <p class="hint">Bấm vào một ô để xem danh sách người trực và số điện thoại.</p>
-    <div class="tbl" style="border:0"><table class="mx"><thead><tr><th></th>${cols.map(x => `<th class="d">${wdShort(x.d.date)} ${dm(x.d.date)}<br>${x.c === 'c1' ? 'Ca ngày' : 'Ca đêm'}</th>`).join('')}</tr></thead><tbody>
+    <div class="tbl" style="border:0"><table class="mx"><thead><tr><th></th>${cols.map(x => `<th class="d">${wdShort(x.d.date)} ${dm(x.d.date)}${isTetHol(h) ? `<br><span class="am">${esc(lunarText(x.d.date))}</span>` : ''}<br>${x.c === 'c1' ? 'Ca ngày' : 'Ca đêm'}</th>`).join('')}</tr></thead><tbody>
     <tr><th class="unitn">Lãnh đạo EPS</th>${cols.map(x => { const s1 = (L[x.d.date] || {}).ld && IDX.get(L[x.d.date].ld); return `<td><div class="cellb ${s1 ? 'ok' : 'miss'}" style="cursor:default"><b>${s1 ? esc(s1.name) : 'Chưa chọn'}</b>${s1 && c.phones[s1.id] ? `<span class="cph">${esc(c.phones[s1.id])}</span>` : ''}<small>${x.c === 'c1' ? 'Tại Văn phòng EPS' : 'Trực điện thoại'}</small></div></td>`; }).join('')}</tr>
     <tr><th class="unitn">Cán bộ Văn phòng</th>${cols.map(x => { const s1 = (L[x.d.date] || {}).cb && IDX.get(L[x.d.date].cb); return `<td><div class="cellb ${s1 ? 'ok' : 'miss'}" style="cursor:default"><b>${s1 ? esc(s1.name) : 'Chưa chọn'}</b>${s1 && c.phones[s1.id] ? `<span class="cph">${esc(c.phones[s1.id])}</span>` : ''}<small>${x.c === 'c1' ? 'Tại Văn phòng EPS' : 'Trực điện thoại'}</small></div></td>`; }).join('')}</tr>
     ${PX.map(p => `<tr><th class="unitn">${esc(p.short)}<small>${statusPill(U(p.id).status)}</small></th>${cols.map(x => { const ci = cellInfo(p.id, x.d.date, x.c); const isCur = cur && cur.live && cur.date === x.d.date && cur.c === x.c;
@@ -815,7 +817,7 @@ function viewOverview() {
   const ok = info.filter(x => x.u.status === 'approved').length + (lu.status === 'approved' ? 1 : 0), sub = info.filter(x => x.u.status === 'submitted').length + (lu.status === 'submitted' ? 1 : 0);
   const over = info.reduce((a, x) => a + x.ppl.filter(r => r.level === 'over').length, 0);
   const leadMiss = h.days.filter(d => !(leadData()[d.date] || {}).ld).length;
-  return `<section class="card stack"><div class="row between"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')}</p></div></div>
+  return `<section class="card stack"><div class="row between"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')}</p></div></div>
     <div class="stats"><div class="stat"><b>${ok}/8</b><span>Đơn vị đã duyệt (7 PX + P.KT-AT)</span></div><div class="stat"><b>${sub}</b><span>Đang chờ duyệt</span></div>
     <div class="stat ${over ? 'bad' : ''}"><b>${over}</b><span>Người vượt giới hạn giờ làm thêm</span></div><div class="stat ${leadMiss ? 'bad' : ''}"><b>${leadMiss}</b><span>Ngày chưa có lãnh đạo trực</span></div></div></section>
   ${extCheckCard(h, c)}
@@ -905,7 +907,7 @@ function viewHoliday() {
   return `${h ? `<section class="card stack"><h2>${esc(h.name)}</h2>
     <label class="field"><span>Tên dịp lễ</span><input id="hname" type="text" value="${esc(h.name)}" data-ch="hol" data-f="name"></label>
     <div class="tbl"><table class="list"><thead><tr><th>Ngày</th><th>Ca ngày 07h00–19h00</th><th>Ca đêm 19h00–07h00 hôm sau</th><th></th></tr></thead><tbody>
-    ${h.days.map((d, i) => `<tr><td><b>${wdLong(d.date)}</b> ${dmy(d.date)}</td><td><input id="d1_${i}" type="checkbox" ${d.ca1 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca1"></td><td><input id="d2_${i}" type="checkbox" ${d.ca2 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca2"></td><td>${h.days.length > 1 ? `<button class="btn sm danger" data-act="dayDel" data-i="${i}">Bỏ ngày</button>` : ''}</td></tr>`).join('')}
+    ${h.days.map((d, i) => `<tr><td><b>${wdLong(d.date)}</b> ${dmy(d.date)}${isTetHol(h) ? ` <span class="am">(${esc(lunarText(d.date))})</span>` : ''}</td><td><input id="d1_${i}" type="checkbox" ${d.ca1 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca1"></td><td><input id="d2_${i}" type="checkbox" ${d.ca2 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca2"></td><td>${h.days.length > 1 ? `<button class="btn sm danger" data-act="dayDel" data-i="${i}">Bỏ ngày</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="row"><label class="field"><span>Thêm ngày</span><input id="addday" type="date"></label><button class="btn sm" data-act="dayAdd" style="align-self:flex-end">Thêm</button></div>
     <div class="row between"><p class="hint">Xóa dịp lễ sẽ xóa thông tin chung; dữ liệu phân xưởng đã nhập vẫn còn trong kho.</p><button class="btn danger ${S.armed === 'delHol' ? 'armed' : ''}" data-act="delHol">${S.armed === 'delHol' ? 'Bấm lần nữa để xóa' : 'Xóa dịp lễ'}</button></div></section>` : ''}
@@ -1217,7 +1219,7 @@ function viewRep(px) {
   const h = H(), date = curRepKey(), u = U(px), r = repOf(u, date), ed = canEditRep(px), dis = ed ? '' : 'disabled', units = allUnits();
   const plants = PLANTS.filter(p => p.a === PXI[px].area); const works = r.works || []; const ks = shiftKeys(h), di = ks.indexOf(date);
   const mates = PX.filter(p => p.area === PXI[px].area && p.id !== px).map(p => p.short);
-  let html = `<section class="card stack"><div class="row between"><div><h2>Báo cáo ca trực · ${shiftLabel(date)}/${date.slice(0, 4)}</h2><p class="hint">${shiftSpan(date)}. Nhập trước khi giao ca; Phòng KT-AT gộp ca ngày và ca đêm thành báo cáo ngày gửi TCT và báo cáo nội bộ.</p></div>${repShiftBar()}</div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
+  let html = `<section class="card stack"><div class="row between"><div><h2>Báo cáo ca trực · ${shiftLabel(date)}/${date.slice(0, 4)}${amNote(date.split('|')[0], h)}</h2><p class="hint">${shiftSpan(date)}. Nhập trước khi giao ca; Phòng KT-AT gộp ca ngày và ca đêm thành báo cáo ngày gửi TCT và báo cáo nội bộ.</p></div>${repShiftBar()}</div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
   if (plants.length) html += `<section class="card stack"><h2>1. Tình hình nhà máy</h2><p class="hint">Bấm tên tổ máy ở cột Vận hành, Dự phòng hoặc Sửa chữa để chọn trạng thái (bấm lại để bỏ chọn). Ô chưa sửa lấy theo ca trước (hoặc mặc định "Bình thường"). ${mates.length ? `${esc(mates.join(', '))} cùng cập nhật bảng này; ứng dụng lấy nội dung sửa sau cùng.` : ''}</p>
     <div class="tbl" style="overflow-x:auto"><table class="list rept"><thead><tr><th>Nhà máy</th>${PFIELDS.map(f => `<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${plants.map(p => { const pv = plantVal(units, h, date, p.k);
       const src = pv.from && pv.from !== date ? `theo ${shiftLabel(pv.from).toLowerCase()}` : pv.by && pv.by !== px ? `${PXI[pv.by].short} cập nhật` : pv.from ? '' : 'mặc định';
@@ -1288,7 +1290,7 @@ function viewRepAll() {
   const h = H(), date = curRepDate(), units = allUnits(), cfg = repCfg(units, h); const ed = isAdmin() || isLeadRole(); const dis = ed ? '' : 'disabled';
   const DK = dayKeys(h, date); const rows = PX.map(p => { const rr = DK.map(k => repOf(units[p.id], k)); const r = { inc: rr.map(x => x.inc).filter(Boolean).join('; '), atv: rr.map(x => x.atv).filter(Boolean).join('; ') }; const n = DK.map(k => `${k.endsWith('c1') ? 'Ngày' : 'Đêm'}: ${(repOf(units[p.id], k).works || []).filter(w => w.t).length}`).join(' · '); const pl = PX.filter(q => q.area === p.area).some(q => PLANTS.filter(x => x.a === p.area).some(x => DK.some(k => (repOf(units[q.id], k).plants || {})[x.k])));
     return `<tr><td><b>${esc(p.short)}</b></td><td>${n}</td><td>${PLANTS.some(x => x.a === p.area) ? (pl ? 'Đã cập nhật' : '<span class="hint">Theo ngày trước</span>') : '<span class="hint">—</span>'}</td><td>${r.inc ? esc(r.inc) : '<span class="hint">Không</span>'}</td><td>${r.atv ? esc(r.atv) : '<span class="hint">Không</span>'}</td></tr>`; }).join('');
-  return `<section class="card stack"><div class="row between"><div><h2>Báo cáo trực lễ · ${wdShort(date)} ${dmy(date)}</h2><p class="hint">${repSpan(date)}</p></div>${repDateBar()}</div>
+  return `<section class="card stack"><div class="row between"><div><h2>Báo cáo trực lễ · ${wdShort(date)} ${dmy(date)}${amNote(date, h)}</h2><p class="hint">${repSpan(date)}</p></div>${repDateBar()}</div>
     <div class="row"><button class="btn primary" data-act="repPrev" data-k="eps">Xem trước & xuất báo cáo nội bộ EPS</button><button class="btn primary" data-act="repPrev" data-k="tct">Xem trước & xuất báo cáo gửi TCT</button></div></section>
   <section class="card stack"><h2>Thông tin chung trên báo cáo</h2>
     <div class="row" style="align-items:flex-end;flex-wrap:wrap">

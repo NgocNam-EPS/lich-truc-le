@@ -69,6 +69,8 @@ ul.msgs{margin:6px 0 0;padding-left:18px;font-size:13px} ul.msgs li{margin:2px 0
 .day{display:grid;grid-template-columns:92px minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .leaf{background:var(--holiday-soft);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 6px;text-align:center;gap:2px}
 .leaf .m{background:var(--holiday);color:#fff;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;border-radius:4px;padding:2px 8px}
+.leaf .am{font-size:11px;color:var(--holiday);font-weight:600;margin-top:2px;text-align:center;line-height:1.2}
+.mx .am,td .am{font-size:11.5px;color:var(--holiday);font-weight:600}
 .leaf .d{font-size:38px;font-weight:700;color:var(--holiday);line-height:1.1}.leaf .w{font-size:12px;font-weight:600}
 .daybody{padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
@@ -362,6 +364,38 @@ const nextDay = s => { const d = pd(s); d.setUTCDate(d.getUTCDate() + 1); return
 const wdNum = s => pd(s).getUTCDay();
 const wdShort = s => { const n = wdNum(s); return n === 0 ? 'CN' : 'Thứ ' + (n + 1); };
 const wdLong = s => { const n = wdNum(s); return n === 0 ? 'Chủ nhật' : 'Thứ ' + (n + 1); };
+/* Âm lịch Việt Nam (thuật toán Hồ Ngọc Đức, múi giờ +7) – dùng để chú thích ngày Tết Nguyên đán */
+const LUNAR = (() => {
+  const INT = Math.floor, PI = Math.PI, TZ = 7;
+  const jd = (dd, mm, yy) => { const a = INT((14 - mm) / 12), y = yy + 4800 - a, m = mm + 12 * a - 3; let j = dd + INT((153 * m + 2) / 5) + 365 * y + INT(y / 4) - INT(y / 100) + INT(y / 400) - 32045; if (j < 2299161) j = dd + INT((153 * m + 2) / 5) + 365 * y + INT(y / 4) - 32083; return j; };
+  const newMoon = k => { const T = k / 1236.85, T2 = T * T, T3 = T2 * T, dr = PI / 180; let Jd1 = 2415020.75933 + 29.53058868 * k + 0.0001178 * T2 - 0.000000155 * T3; Jd1 += 0.00033 * Math.sin((166.56 + 132.87 * T - 0.009173 * T2) * dr);
+    const M = 359.2242 + 29.10535608 * k - 0.0000333 * T2 - 0.00000347 * T3, Mpr = 306.0253 + 385.81691806 * k + 0.0107306 * T2 + 0.00001236 * T3, F = 21.2964 + 390.67050646 * k - 0.0016528 * T2 - 0.00000239 * T3;
+    let C1 = (0.1734 - 0.000393 * T) * Math.sin(M * dr) + 0.0021 * Math.sin(2 * dr * M) - 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr) - 0.0004 * Math.sin(dr * 3 * Mpr) + 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr)) - 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M)) - 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr)) + 0.0010 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M));
+    const dt = T < -11 ? 0.001 + 0.000839 * T + 0.0002261 * T2 - 0.00000845 * T3 - 0.000000081 * T * T3 : -0.000278 + 0.000265 * T + 0.000262 * T2; return Jd1 + C1 - dt; };
+  const nm = k => INT(newMoon(k) + 0.5 + TZ / 24);
+  const sunLon = jdn => { const T = (jdn - 2451545.5 - TZ / 24) / 36525, T2 = T * T, dr = PI / 180, M = 357.52910 + 35999.05030 * T - 0.0001559 * T2 - 0.00000048 * T * T2, L0 = 280.46645 + 36000.76983 * T + 0.0003032 * T2;
+    let DL = (1.914600 - 0.004817 * T - 0.000014 * T2) * Math.sin(dr * M) + (0.019993 - 0.000101 * T) * Math.sin(dr * 2 * M) + 0.000290 * Math.sin(dr * 3 * M); let L = (L0 + DL) * dr; L = L - PI * 2 * INT(L / (PI * 2)); return INT(L / PI * 6); };
+  const m11 = yy => { const off = jd(31, 12, yy) - 2415021; const k = INT(off / 29.530588853); let n = nm(k); if (sunLon(n) >= 9) n = nm(k - 1); return n; };
+  const leapOff = a11 => { const k = INT((a11 - 2415021.076998695) / 29.530588853 + 0.5); let last, i = 1, arc = sunLon(nm(k + i)); do { last = arc; i++; arc = sunLon(nm(k + i)); } while (arc !== last && i < 14); return i - 1; };
+  function solar2lunar(dd, mm, yy) {
+    const dn = jd(dd, mm, yy), k = INT((dn - 2415021.076998695) / 29.530588853); let ms = nm(k + 1); if (ms > dn) ms = nm(k);
+    let a11 = m11(yy), b11 = a11, ly; if (a11 >= ms) { ly = yy; a11 = m11(yy - 1); } else { ly = yy + 1; b11 = m11(yy + 1); }
+    const day = dn - ms + 1, diff = INT((ms - a11) / 29); let leap = 0, month = diff + 11;
+    if (b11 - a11 > 365) { const lo = leapOff(a11); if (diff >= lo) { month = diff + 10; if (diff === lo) leap = 1; } }
+    if (month > 12) month -= 12; if (month >= 11 && diff < 4) ly -= 1;
+    const nextMs = (() => { let n = nm(k + 2); if (nm(k + 1) > dn) n = nm(k + 1); return n; })();
+    return { day, month, year: ly, leap, len: nextMs - ms };
+  }
+  return { of: iso => { const [y, m, d] = iso.split('-').map(Number); return solar2lunar(d, m, y); } };
+})();
+const isTetHol = H => /nguy[eê]n\s*đ[aá]n|t[eế]t\s*[aâ]m/i.test((H && H.name) || '');
+function lunarText(iso) {
+  const l = LUNAR.of(iso); const mName = { 1: 'Giêng', 12: 'Chạp', 11: 'Một' }[l.month] || String(l.month);
+  if (l.month === 1 && !l.leap && l.day <= 10) return `Mùng ${l.day} Tết`;
+  if (l.month === 12 && !l.leap) { const last = (() => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); const n = LUNAR.of(d.toISOString().slice(0, 10)); return n.month === 1 && n.day === 1; })(); return `${l.day} tháng Chạp${last ? ' – Giao thừa' : ''}`; }
+  return `${l.day} tháng ${mName}${l.leap ? ' (nhuận)' : ''} âm lịch`;
+}
+const amNote = (iso, H) => isTetHol(H) ? ` (${lunarText(iso)})` : '';
 const dayLong = s => { const [y, m, d] = s.split('-'); return `${wdShort(s)}, ngày ${d} tháng ${m} năm ${y}`; };
 const caList = day => [day.ca1 && 'c1', day.ca2 && 'c2'].filter(Boolean);
 const caName = c => c === 'c1' ? 'Ca 1' : 'Ca 2';
@@ -540,7 +574,7 @@ function buildDK01(H, units, ctx) {
   };
   H.days.forEach(day => {
     const start = day.ca1 ? '07h00' : '19h00';
-    ws.merge(r, 2, r, lastC, `${dayLong(day.date)} (từ ${start} ngày ${dmy(day.date)} đến 07h00 ngày ${dmy(nextDay(day.date))})`, { font: { b: true }, fill: 'FFFF00', border: 'thin', v: 'center' }); ws.height(r, 22); r++;
+    ws.merge(r, 2, r, lastC, `${dayLong(day.date)}${amNote(day.date, H)} (từ ${start} ngày ${dmy(day.date)} đến 07h00 ngày ${dmy(nextDay(day.date))})`, { font: { b: true }, fill: 'FFFF00', border: 'thin', v: 'center' }); ws.height(r, 22); r++;
     const cols = [[], [], [], [], []];
     // Cột 1: Lãnh đạo, cán bộ
     const L = (H.lead || {})[day.date] || {}; const c0 = cols[0];
@@ -976,7 +1010,7 @@ function buildRepDoc(kind, H, units, date, ctx, W, o) {
   return W.doc(b, { landscape: true, m: { t: 1440, b: 1134, l: 1440, r: 1440 } });
 }
 
-if (typeof module !== 'undefined') module.exports = { extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
+if (typeof module !== 'undefined') module.exports = { LUNAR, lunarText, amNote, isTetHol, extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
 
 </script>
 <script>
@@ -1169,7 +1203,7 @@ function viewPx(px, tab) {
   const h = H(), u = U(px), ck = checkUnit(u, h, ctx()); const ed = editableUnit(px);
   const head = `<section class="card stack">
     <div class="row between"><div class="grow"><h2>${esc(PXI[px].name)} · ${esc(h.name)}</h2>
-      <p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dm(d.date)}${!d.ca1 ? ' (từ 19h)' : ''}`).join(' · ')}</p></div>
+      <p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dm(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h)' : ''}`).join(' · ')}</p></div>
       <div class="row">${statusPill(u.status)}<button class="btn" data-act="exportPx" data-px="${px}" title="Tải file Excel lịch trực của phân xưởng">Xuất Excel</button>${statusActions(px, u, ck)}</div></div>
     ${u.status === 'returned' && u.note ? `<p class="notice bad">Lý do trả lại: ${esc(u.note)}</p>` : ''}
     ${u.status === 'submitted' && !isAdmin() ? '<p class="notice">Đã gửi duyệt. Muốn sửa, bấm "Rút lại để sửa".</p>' : ''}
@@ -1191,7 +1225,7 @@ function statusActions(px, u, ck) {
   if (isAdmin() && u.status === 'approved') b.push(`<button class="btn" data-act="withdraw" data-px="${px}">Mở lại</button>`);
   return b.join('');
 }
-function leaf(date) { const d = pd(date); return `<div class="leaf"><span class="m">Thg ${d.getUTCMonth() + 1}</span><span class="d">${String(d.getUTCDate()).padStart(2, '0')}</span><span class="w">${wdLong(date)}</span></div>`; }
+function leaf(date) { const d = pd(date); return `<div class="leaf"><span class="m">Thg ${d.getUTCMonth() + 1}</span><span class="d">${String(d.getUTCDate()).padStart(2, '0')}</span><span class="w">${wdLong(date)}</span>${isTetHol(H()) ? `<span class="am">${esc(lunarText(date))}</span>` : ''}</div>`; }
 function chip(e, path, ed, i, showNt = true) {
   const c = ctx(); const s = e.sid && IDX.get(e.sid); const ph = personPhone(e, c);
   const sub = [s ? s.title : (e.k === 'os' ? 'Outsource' + (e.trade ? ' · ' + e.trade : '') : 'Thuê ngoài'), ph].filter(Boolean).join(' · ');
@@ -1388,7 +1422,7 @@ function viewDash() {
   const top = ot.filter(r => r.totY != null).sort((a, b) => b.totY - a.totY).slice(0, 15); const maxY = Math.max(lim.year, ...top.map(r => r.totY));
   const byPx = PX.map(p => { const rs = ot.filter(r => r.p.id === p.id); return { p, n: rs.length, over: rs.filter(r => r.level === 'over').length, near: rs.filter(r => r.level === 'near').length, miss: rs.filter(r => r.level === 'missing').length }; });
   return `<section class="card"><div class="hero">
-    <div class="stack"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')} · Ca ngày 07h00–19h00, ca đêm 19h00–07h00</p></div>
+    <div class="stack"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')} · Ca ngày 07h00–19h00, ca đêm 19h00–07h00</p></div>
       <div class="stack" style="gap:6px"><div class="row between"><b>Tiến độ lập lịch</b><span class="hint">${cnt('approved')}/${units.length} đơn vị đã duyệt</span></div>
         <div class="prog"><i style="width:${pct(cnt('approved'))};background:var(--ok)"></i><i style="width:${pct(cnt('submitted'))};background:var(--warn)"></i><i style="width:${pct(cnt('returned'))};background:var(--danger)"></i></div>
         <div class="legend"><span style="--c:var(--ok)">Đã duyệt ${cnt('approved')}</span><span style="--c:var(--warn)">Chờ duyệt ${cnt('submitted')}</span><span style="--c:var(--danger)">Trả lại ${cnt('returned')}</span><span style="--c:var(--line)">Đang nhập ${cnt('draft')}</span></div>
@@ -1398,7 +1432,7 @@ function viewDash() {
   </div></section>
   <section class="card stack"><div class="row between"><h2>Lịch trực các phân xưởng</h2><div class="legend"><span style="--c:var(--ok-soft)">Đã có nhóm trưởng</span><span style="--c:var(--sunk)">Có người, chưa chọn NT</span><span style="--c:var(--warn-soft)">Theo lịch tăng cường</span><span style="--c:var(--holiday-soft)">Chưa có người</span></div></div>
     <p class="hint">Bấm vào một ô để xem danh sách người trực và số điện thoại.</p>
-    <div class="tbl" style="border:0"><table class="mx"><thead><tr><th></th>${cols.map(x => `<th class="d">${wdShort(x.d.date)} ${dm(x.d.date)}<br>${x.c === 'c1' ? 'Ca ngày' : 'Ca đêm'}</th>`).join('')}</tr></thead><tbody>
+    <div class="tbl" style="border:0"><table class="mx"><thead><tr><th></th>${cols.map(x => `<th class="d">${wdShort(x.d.date)} ${dm(x.d.date)}${isTetHol(h) ? `<br><span class="am">${esc(lunarText(x.d.date))}</span>` : ''}<br>${x.c === 'c1' ? 'Ca ngày' : 'Ca đêm'}</th>`).join('')}</tr></thead><tbody>
     <tr><th class="unitn">Lãnh đạo EPS</th>${cols.map(x => { const s1 = (L[x.d.date] || {}).ld && IDX.get(L[x.d.date].ld); return `<td><div class="cellb ${s1 ? 'ok' : 'miss'}" style="cursor:default"><b>${s1 ? esc(s1.name) : 'Chưa chọn'}</b>${s1 && c.phones[s1.id] ? `<span class="cph">${esc(c.phones[s1.id])}</span>` : ''}<small>${x.c === 'c1' ? 'Tại Văn phòng EPS' : 'Trực điện thoại'}</small></div></td>`; }).join('')}</tr>
     <tr><th class="unitn">Cán bộ Văn phòng</th>${cols.map(x => { const s1 = (L[x.d.date] || {}).cb && IDX.get(L[x.d.date].cb); return `<td><div class="cellb ${s1 ? 'ok' : 'miss'}" style="cursor:default"><b>${s1 ? esc(s1.name) : 'Chưa chọn'}</b>${s1 && c.phones[s1.id] ? `<span class="cph">${esc(c.phones[s1.id])}</span>` : ''}<small>${x.c === 'c1' ? 'Tại Văn phòng EPS' : 'Trực điện thoại'}</small></div></td>`; }).join('')}</tr>
     ${PX.map(p => `<tr><th class="unitn">${esc(p.short)}<small>${statusPill(U(p.id).status)}</small></th>${cols.map(x => { const ci = cellInfo(p.id, x.d.date, x.c); const isCur = cur && cur.live && cur.date === x.d.date && cur.c === x.c;
@@ -1575,7 +1609,7 @@ function viewOverview() {
   const ok = info.filter(x => x.u.status === 'approved').length + (lu.status === 'approved' ? 1 : 0), sub = info.filter(x => x.u.status === 'submitted').length + (lu.status === 'submitted' ? 1 : 0);
   const over = info.reduce((a, x) => a + x.ppl.filter(r => r.level === 'over').length, 0);
   const leadMiss = h.days.filter(d => !(leadData()[d.date] || {}).ld).length;
-  return `<section class="card stack"><div class="row between"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')}</p></div></div>
+  return `<section class="card stack"><div class="row between"><div><h2>${esc(h.name)}</h2><p class="hint">${h.days.map(d => `${wdShort(d.date)} ${dmy(d.date)}${amNote(d.date, h)}${!d.ca1 ? ' (từ 19h00)' : ''}`).join(' · ')}</p></div></div>
     <div class="stats"><div class="stat"><b>${ok}/8</b><span>Đơn vị đã duyệt (7 PX + P.KT-AT)</span></div><div class="stat"><b>${sub}</b><span>Đang chờ duyệt</span></div>
     <div class="stat ${over ? 'bad' : ''}"><b>${over}</b><span>Người vượt giới hạn giờ làm thêm</span></div><div class="stat ${leadMiss ? 'bad' : ''}"><b>${leadMiss}</b><span>Ngày chưa có lãnh đạo trực</span></div></div></section>
   ${extCheckCard(h, c)}
@@ -1665,7 +1699,7 @@ function viewHoliday() {
   return `${h ? `<section class="card stack"><h2>${esc(h.name)}</h2>
     <label class="field"><span>Tên dịp lễ</span><input id="hname" type="text" value="${esc(h.name)}" data-ch="hol" data-f="name"></label>
     <div class="tbl"><table class="list"><thead><tr><th>Ngày</th><th>Ca ngày 07h00–19h00</th><th>Ca đêm 19h00–07h00 hôm sau</th><th></th></tr></thead><tbody>
-    ${h.days.map((d, i) => `<tr><td><b>${wdLong(d.date)}</b> ${dmy(d.date)}</td><td><input id="d1_${i}" type="checkbox" ${d.ca1 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca1"></td><td><input id="d2_${i}" type="checkbox" ${d.ca2 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca2"></td><td>${h.days.length > 1 ? `<button class="btn sm danger" data-act="dayDel" data-i="${i}">Bỏ ngày</button>` : ''}</td></tr>`).join('')}
+    ${h.days.map((d, i) => `<tr><td><b>${wdLong(d.date)}</b> ${dmy(d.date)}${isTetHol(h) ? ` <span class="am">(${esc(lunarText(d.date))})</span>` : ''}</td><td><input id="d1_${i}" type="checkbox" ${d.ca1 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca1"></td><td><input id="d2_${i}" type="checkbox" ${d.ca2 ? 'checked' : ''} data-ch="dayCa" data-i="${i}" data-f="ca2"></td><td>${h.days.length > 1 ? `<button class="btn sm danger" data-act="dayDel" data-i="${i}">Bỏ ngày</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="row"><label class="field"><span>Thêm ngày</span><input id="addday" type="date"></label><button class="btn sm" data-act="dayAdd" style="align-self:flex-end">Thêm</button></div>
     <div class="row between"><p class="hint">Xóa dịp lễ sẽ xóa thông tin chung; dữ liệu phân xưởng đã nhập vẫn còn trong kho.</p><button class="btn danger ${S.armed === 'delHol' ? 'armed' : ''}" data-act="delHol">${S.armed === 'delHol' ? 'Bấm lần nữa để xóa' : 'Xóa dịp lễ'}</button></div></section>` : ''}
@@ -1977,7 +2011,7 @@ function viewRep(px) {
   const h = H(), date = curRepKey(), u = U(px), r = repOf(u, date), ed = canEditRep(px), dis = ed ? '' : 'disabled', units = allUnits();
   const plants = PLANTS.filter(p => p.a === PXI[px].area); const works = r.works || []; const ks = shiftKeys(h), di = ks.indexOf(date);
   const mates = PX.filter(p => p.area === PXI[px].area && p.id !== px).map(p => p.short);
-  let html = `<section class="card stack"><div class="row between"><div><h2>Báo cáo ca trực · ${shiftLabel(date)}/${date.slice(0, 4)}</h2><p class="hint">${shiftSpan(date)}. Nhập trước khi giao ca; Phòng KT-AT gộp ca ngày và ca đêm thành báo cáo ngày gửi TCT và báo cáo nội bộ.</p></div>${repShiftBar()}</div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
+  let html = `<section class="card stack"><div class="row between"><div><h2>Báo cáo ca trực · ${shiftLabel(date)}/${date.slice(0, 4)}${amNote(date.split('|')[0], h)}</h2><p class="hint">${shiftSpan(date)}. Nhập trước khi giao ca; Phòng KT-AT gộp ca ngày và ca đêm thành báo cáo ngày gửi TCT và báo cáo nội bộ.</p></div>${repShiftBar()}</div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
   if (plants.length) html += `<section class="card stack"><h2>1. Tình hình nhà máy</h2><p class="hint">Bấm tên tổ máy ở cột Vận hành, Dự phòng hoặc Sửa chữa để chọn trạng thái (bấm lại để bỏ chọn). Ô chưa sửa lấy theo ca trước (hoặc mặc định "Bình thường"). ${mates.length ? `${esc(mates.join(', '))} cùng cập nhật bảng này; ứng dụng lấy nội dung sửa sau cùng.` : ''}</p>
     <div class="tbl" style="overflow-x:auto"><table class="list rept"><thead><tr><th>Nhà máy</th>${PFIELDS.map(f => `<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${plants.map(p => { const pv = plantVal(units, h, date, p.k);
       const src = pv.from && pv.from !== date ? `theo ${shiftLabel(pv.from).toLowerCase()}` : pv.by && pv.by !== px ? `${PXI[pv.by].short} cập nhật` : pv.from ? '' : 'mặc định';
@@ -2048,7 +2082,7 @@ function viewRepAll() {
   const h = H(), date = curRepDate(), units = allUnits(), cfg = repCfg(units, h); const ed = isAdmin() || isLeadRole(); const dis = ed ? '' : 'disabled';
   const DK = dayKeys(h, date); const rows = PX.map(p => { const rr = DK.map(k => repOf(units[p.id], k)); const r = { inc: rr.map(x => x.inc).filter(Boolean).join('; '), atv: rr.map(x => x.atv).filter(Boolean).join('; ') }; const n = DK.map(k => `${k.endsWith('c1') ? 'Ngày' : 'Đêm'}: ${(repOf(units[p.id], k).works || []).filter(w => w.t).length}`).join(' · '); const pl = PX.filter(q => q.area === p.area).some(q => PLANTS.filter(x => x.a === p.area).some(x => DK.some(k => (repOf(units[q.id], k).plants || {})[x.k])));
     return `<tr><td><b>${esc(p.short)}</b></td><td>${n}</td><td>${PLANTS.some(x => x.a === p.area) ? (pl ? 'Đã cập nhật' : '<span class="hint">Theo ngày trước</span>') : '<span class="hint">—</span>'}</td><td>${r.inc ? esc(r.inc) : '<span class="hint">Không</span>'}</td><td>${r.atv ? esc(r.atv) : '<span class="hint">Không</span>'}</td></tr>`; }).join('');
-  return `<section class="card stack"><div class="row between"><div><h2>Báo cáo trực lễ · ${wdShort(date)} ${dmy(date)}</h2><p class="hint">${repSpan(date)}</p></div>${repDateBar()}</div>
+  return `<section class="card stack"><div class="row between"><div><h2>Báo cáo trực lễ · ${wdShort(date)} ${dmy(date)}${amNote(date, h)}</h2><p class="hint">${repSpan(date)}</p></div>${repDateBar()}</div>
     <div class="row"><button class="btn primary" data-act="repPrev" data-k="eps">Xem trước & xuất báo cáo nội bộ EPS</button><button class="btn primary" data-act="repPrev" data-k="tct">Xem trước & xuất báo cáo gửi TCT</button></div></section>
   <section class="card stack"><h2>Thông tin chung trên báo cáo</h2>
     <div class="row" style="align-items:flex-end;flex-wrap:wrap">
