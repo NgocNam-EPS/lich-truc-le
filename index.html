@@ -1232,7 +1232,7 @@ function leaf(date) { const d = pd(date); return `<div class="leaf"><span class=
 function chip(e, path, ed, i, showNt = true) {
   const c = ctx(); const s = e.sid && IDX.get(e.sid); const ph = personPhone(e, c);
   const sub = [s ? s.title : (e.k === 'os' ? 'Outsource' + (e.trade ? ' · ' + e.trade : '') : 'Thuê ngoài'), ph].filter(Boolean).join(' · ');
-  return `<div class="chip ${e.nt ? 'isnt' : ''}">
+  return `<div class="chip ${e.nt ? 'isnt' : ''}"><span class="stt">${i + 1}</span>
     <button class="nm" data-act="editEntry" data-path="${esc(path)}" data-i="${i}" ${ed ? '' : 'disabled'}><b>${esc(personName(e, c))}</b>${e.k !== 'eps' ? ` <span class="badge k">${esc(KINDS[e.k])}</span>` : ''}<small>${esc(sub || ' ')}</small></button>
     ${showNt && e.k !== 'os' ? `<button class="ntbtn ${e.nt ? 'on' : ''}" title="Nhóm trưởng" data-act="toggleNt" data-path="${esc(path)}" data-i="${i}" ${ed ? '' : 'disabled'}>NT</button>` : ''}
     ${ed ? `<button class="x" aria-label="Bỏ" data-act="rmEntry" data-path="${esc(path)}" data-i="${i}">×</button>` : ''}</div>`;
