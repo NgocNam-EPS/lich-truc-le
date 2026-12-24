@@ -1,7 +1,7 @@
 /* Service worker của ứng dụng Lịch trực lễ EPS.
    Luôn lấy bản mới từ mạng trước (để cập nhật tức thì), chỉ dùng bản lưu khi mất mạng.
    Không lưu dữ liệu Firebase hay thư viện bên ngoài. */
-const CACHE = 'lichtrucle-v1';
+const CACHE = 'lichtrucle-v2';
 const SHELL = ['./', './index.html', './firebase-config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
