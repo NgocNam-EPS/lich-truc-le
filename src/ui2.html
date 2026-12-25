@@ -155,6 +155,7 @@ table.mx td{padding:0;vertical-align:top}
 .cellb:hover{border-color:var(--accent)}
 .cellb b{font-size:12.5px;font-weight:600;line-height:1.3}.cellb small{font-size:11.5px;color:var(--muted)}
 .drawer.wide{width:min(1180px,100vw)}
+.xwrap{overflow:auto;background:#fff;color:#111;padding:12px;border-radius:8px}.xprev{border-collapse:collapse;table-layout:fixed;font-family:'Times New Roman',serif;font-size:13px;line-height:1.3}.xprev td{padding:2px 5px;overflow:hidden}
 .prevwrap{background:#e9ecea;padding:14px;border-radius:8px}
 .paper{background:#fff;color:#000;font-family:'Times New Roman',Times,serif;font-size:13pt;width:100%;max-width:1123px;margin:0 auto;padding:36px 44px;box-shadow:0 1px 6px rgba(0,0,0,.18);box-sizing:border-box}
 .paper p{color:#000}
@@ -1059,6 +1060,7 @@ function renderOverlay() {
   if (P.type === 'prj') { o.innerHTML = prjDrawer(P); return; }
   if (P.type === 'prjImp') { o.innerHTML = prjImpDrawer(P); return; }
   if (P.type === 'repPrev') { o.innerHTML = repPrevDrawer(P); return; }
+  if (P.type === 'xprev') { o.innerHTML = exportPrevDrawer(P); return; }
   if (P.type === 'prjView') { o.innerHTML = prjViewDrawer(P); return; }
   if (P.type === 'hist') { o.innerHTML = histDrawer(P); return; }
   if (P.type === 'file') { const f = S.files[P.id] || {}; const isPdf = /pdf/.test(f.type || '');
@@ -1180,8 +1182,10 @@ const ACT = {
   approve: el => { mutUnit(el.dataset.px, u => { u.status = 'approved'; u.approvedAt = Date.now(); }); toast('Đã duyệt ' + unitName(el.dataset.px)); },
   returnOpen: el => { S.panel = { type: 'return', px: el.dataset.px }; render(); },
   returnDo: el => { const n = E('retnote').value.trim(); mutUnit(el.dataset.px, u => { u.status = 'returned'; u.note = n; }); S.panel = null; render(); toast('Đã trả lại.'); },
-  export: el => doExport(el.dataset.v),
-  exportPx: el => doExport('PX', el.dataset.px),
+  export: el => exportPrev(el.dataset.v),
+  exportPx: el => exportPrev('PX', el.dataset.px),
+  exportDo: () => { const P = S.panel; if (P && P.type === 'xprev') doExport(P.kind, P.px); },
+  exportSheet: el => { S.panel.si = +el.dataset.v; render(); },
   cxAddRow: el => mutUnit('gc-ph', u => u.congxa.sections[+el.dataset.i].rows.push({ name: '', phone: '', serve: '', span: '', marks: {} })),
   cxDelRow: el => mutUnit('gc-ph', u => u.congxa.sections[+el.dataset.i].rows.splice(+el.dataset.r, 1)),
   cxAddSec: el => mutUnit('gc-ph', u => u.congxa.sections.push(el.dataset.t === 'shift' ? { id: uid('s'), title: 'Trực phục vụ …', type: 'shift', rows: [{ ca: 'Ca1', cells: {} }, { ca: 'Ca2', cells: {} }] } : { id: uid('s'), title: 'Trực phục vụ …', type: 'mark', rows: [] })),
@@ -1225,7 +1229,7 @@ const ACT = {
   prjNt: el => mutPrj(el.dataset.px, el.dataset.id, p => { const m = p.members[+el.dataset.i]; if (m) m.nt = !m.nt; }),
   prjRm: el => mutPrj(el.dataset.px, el.dataset.id, p => p.members.splice(+el.dataset.i, 1)),
   prjDel: el => { const k = 'prjDel' + el.dataset.id; if (S.armed !== k) { S.armed = k; render(); return; } S.armed = null; savePrj(el.dataset.px, prjList(el.dataset.px).filter(p => p.id !== el.dataset.id)); if (S.panel && S.panel.type === 'prjView' && S.panel.id === el.dataset.id) S.panel = null; toast('Đã xóa công trình.'); },
-  prjExport: el => doExport('PRJ', el.dataset.px || null),
+  prjExport: el => exportPrev('PRJ', el.dataset.px || null),
   createViewer: async () => { const a = { u: 'lanhdao', role: 'viewer', name: 'Lãnh đạo' }; if (S.accounts.some(x => x.u === a.u)) a.u = 'xem' + randStr(3, '0123456789');
     const pw = newPw(); await setPassword(a, pw); S.accounts.push(a); S.newCreds = `Tài khoản chỉ xem  Tên đăng nhập: ${a.u}   Mật khẩu: ${pw}`; saveAccounts(); },
   cellOpen: el => { S.panel = { type: 'cell', px: el.dataset.px, d: el.dataset.d, c: el.dataset.c }; render(); },
@@ -1484,18 +1488,51 @@ function parsePaste(txt) {
     const note = c.length >= 5 ? c[4] : (c[3] && !/^x$/i.test(c[3]) && !/hoàn thành|đang/i.test(c[3]) ? c[3] : '');
     return { t: c[0].replace(/^[-•+*]\s*/, ''), loc: c[1] || '', st: run && !done ? 'run' : 'done', note }; });
 }
+/* Xuất Excel: dựng workbook, xem trước dạng bảng, rồi mới tải file */
+const XNAMES = { DK01: 'DK01_Lich truc', DK02: 'DK02_Lich tang cuong huy dong dot xuat', DK03: 'DK03_Lich truc cong xa', DK06: 'DK06_So do tong quan phoi hop cac don vi', OT: 'Tong hop gio lam them' };
+const XTITLES = { DK01: 'Danh sách tổng hợp lịch trực (DK01)', DK02: 'Lịch trực tăng cường, huy động đột xuất (DK02)', DK03: 'Lịch trực công xa (DK03)', DK06: 'Sơ đồ phối hợp các đơn vị (DK06)', OT: 'Tổng hợp giờ làm thêm', PRJ: 'Danh sách nhân sự công trình' };
+function exportJob(kind, px) {
+  const h = H(); const units = Object.fromEntries(PX.map(p => [p.id, U(p.id)])); const hn = h ? (h.title || h.name).replace(/[\\/:*?"<>|]/g, '-') : '';
+  if (kind === 'PRJ') return { title: XTITLES.PRJ + (px ? ' · ' + PXI[px].short : ''), wb: () => buildPRJ(ctx(), px), file: `Danh sach nhan su cong trinh${px ? ' ' + PXI[px].short : ''}.xlsx` };
+  if (kind === 'PX') return { title: `Lịch trực ${PXI[px].short}`, wb: () => buildPX(HX(), units, ctx(), px), file: `Lich truc ${PXI[px].short} - ${hn}.xlsx` };
+  if (kind.startsWith('PL:')) { const d = kind.slice(3); return { title: `Danh sách nhân sự trực gửi ${PL_DEST[d].name}`, wb: () => buildPL01(HX(), units, ctx(), d), file: `PL01_Lich truc EPS ${hn} - Gui ${PL_DEST[d].file}.xlsx` }; }
+  const fn = { DK01: buildDK01, DK02: buildDK02, DK03: buildDK03, DK06: buildDK06, OT: buildOT }[kind];
+  return { title: XTITLES[kind] || kind, wb: () => fn(HX(), units, ctx()), file: `${XNAMES[kind]} - ${hn}.xlsx` };
+}
+function xwHtml(wb, si) {
+  const ws = wb.sheets[si || 0]; if (!ws) return '';
+  let maxR = 0, maxC = 0; ws.cells.forEach(c => { maxR = Math.max(maxR, c.r); maxC = Math.max(maxC, c.c); });
+  const cover = new Set(), span = new Map();
+  ws.merges.forEach(([r1, c1, r2, c2]) => { span.set(r1 * 1000 + c1, [r2 - r1 + 1, c2 - c1 + 1]); for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) if (r !== r1 || c !== c1) cover.add(r * 1000 + c); });
+  const bd = b => b === 'thin' ? '1px solid #555' : b === 'medium' ? '2px solid #333' : b === 'dotted' ? '1px dotted #777' : b === 'dashed' ? '1px dashed #777' : b ? '1px solid #555' : '';
+  const css = st => { const f = st.font || {}; const o = [];
+    if (f.b) o.push('font-weight:700'); if (f.i) o.push('font-style:italic'); if (f.u) o.push('text-decoration:underline'); if (f.sz && f.sz !== 13) o.push(`font-size:${(f.sz / 13).toFixed(2)}em`); if (f.color) o.push(`color:#${String(f.color).slice(-6)}`);
+    if (st.fill) o.push(`background:#${st.fill}`); o.push(`text-align:${st.h || 'left'}`); o.push(`vertical-align:${st.v === 'center' ? 'middle' : st.v || 'bottom'}`); if (st.wrap) o.push('white-space:pre-wrap'); else o.push('white-space:pre');
+    const b = st.border; if (b) { if (typeof b === 'string') o.push(`border:${bd(b)}`); else ['l', 'r', 't', 'b'].forEach(k => { if (b[k]) o.push(`border-${{ l: 'left', r: 'right', t: 'top', b: 'bottom' }[k]}:${bd(b[k])}`); }); }
+    return o.join(';'); };
+  const colW = c => Math.round((ws.cols[c - 1] || 9) * 7.2);
+  let html = `<table class="xprev"><colgroup>${Array.from({ length: maxC }, (_, i) => `<col style="width:${colW(i + 1)}px">`).join('')}</colgroup><tbody>`;
+  for (let r = 1; r <= maxR; r++) { const h = ws.heights[r]; html += `<tr${h ? ` style="height:${Math.round(h * 1.33)}px"` : ''}>`;
+    for (let c = 1; c <= maxC; c++) { const k = r * 1000 + c; if (cover.has(k)) continue; const cell = ws.cells.get(k); const sp = span.get(k);
+      html += `<td${sp ? `${sp[0] > 1 ? ` rowspan="${sp[0]}"` : ''}${sp[1] > 1 ? ` colspan="${sp[1]}"` : ''}` : ''} style="${cell ? css(wb.styles[cell.s] || {}) : ''}">${cell && cell.v != null ? esc(String(cell.v)) : ''}</td>`; }
+    html += '</tr>'; }
+  return html + '</tbody></table>';
+}
+function exportPrevDrawer(P) {
+  let wb = null, err = ''; const job = exportJob(P.kind, P.px);
+  try { wb = job.wb(); } catch (e) { err = e.message || String(e); }
+  const si = Math.min(P.si || 0, wb ? wb.sheets.length - 1 : 0);
+  return `<div class="scrim" data-act="close"></div><aside class="drawer wide" role="dialog" aria-label="Xem trước file Excel"><div class="row between" style="flex-wrap:wrap;gap:8px"><div><h2>Xem trước · ${esc(job.title)}</h2><p class="hint">${esc(job.file)} · bản xem gần đúng, định dạng in thực tế theo file Excel</p></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn primary" data-act="exportDo" ${err ? 'disabled' : ''}>Tải file Excel</button><button class="btn" data-act="close">Đóng</button></div></div>
+    ${wb && wb.sheets.length > 1 ? `<div class="seg" role="group" aria-label="Trang tính">${wb.sheets.map((s2, i) => `<button data-act="exportSheet" data-v="${i}" aria-pressed="${i === si}">${esc(s2.name)}</button>`).join('')}</div>` : ''}
+    <div class="body prevwrap xwrap">${err ? `<p class="hint">Không tạo được bản xem trước: ${esc(err)}</p>` : xwHtml(wb, si)}</div></aside>`;
+}
+function exportPrev(kind, px) { if (!H() && kind !== 'PRJ') return; S.panel = { type: 'xprev', kind, px: px || null, si: 0 }; render(); }
 async function doExport(kind, px) {
   const h = H(); if (!h && kind !== 'PRJ') return; if (!dl) { toast('Chế độ xem này không cho tải file. Hãy mở ứng dụng trên claude.ai.'); return; }
-  const units = Object.fromEntries(PX.map(p => [p.id, U(p.id)]));
-  if (kind === 'PRJ') { try { const bytes = buildPRJ(ctx(), px).build(); await dl.save({ filename: `Danh sach nhan su cong trinh${px ? ' ' + PXI[px].short : ''}.xlsx`, data: new Blob([bytes]) }); toast('Đã lưu file.'); } catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); } return; }
-  if (kind === 'PX') { try { const bytes = buildPX(HX(), units, ctx(), px).build(); await dl.save({ filename: `Lich truc ${PXI[px].short} - ${(h.title || h.name).replace(/[\\/:*?"<>|]/g, '-')}.xlsx`, data: new Blob([bytes]) }); toast('Đã lưu file.'); } catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); } return; }
-  if (kind.startsWith('PL:')) { const d = kind.slice(3); try { const bytes = buildPL01(HX(), units, ctx(), d).build(); await dl.save({ filename: `PL01_Lich truc EPS ${(h.title || h.name).replace(/[\\/:*?"<>|]/g, '-')} - Gui ${PL_DEST[d].file}.xlsx`, data: new Blob([bytes]) }); toast('Đã lưu file.'); } catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); } return; }
-  const fn = { DK01: buildDK01, DK02: buildDK02, DK03: buildDK03, DK06: buildDK06, OT: buildOT }[kind];
-  const names = { DK01: 'DK01_Lich truc', DK02: 'DK02_Lich tang cuong huy dong dot xuat', DK03: 'DK03_Lich truc cong xa', DK06: 'DK06_So do tong quan phoi hop cac don vi', OT: 'Tong hop gio lam them' };
-  try {
-    const bytes = fn(HX(), units, ctx()).build();
-    await dl.save({ filename: `${names[kind]} - ${(h.title || h.name).replace(/[\\/:*?"<>|]/g, '-')}.xlsx`, data: new Blob([bytes]) }); toast('Đã lưu file.');
-  } catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); }
+  const job = exportJob(kind, px);
+  try { const bytes = job.wb().build(); await dl.save({ filename: job.file, data: new Blob([bytes]) }); toast('Đã lưu file.'); }
+  catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); }
 }
 
 /* ===== Khởi động & đồng bộ ===== */
