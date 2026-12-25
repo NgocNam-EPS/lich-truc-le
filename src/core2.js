@@ -322,6 +322,86 @@ function buildDK02(H, units, ctx) {
   return wb;
 }
 
+/* --- PL01: Danh sách nhân sự trực gửi từng Đơn vị phát điện --- */
+const PL_DEST = {
+  pm: { name: 'Công ty Nhiệt điện Phú Mỹ', file: 'CTNĐ Phu My', px: [['cc-pm', g => /phân xưởng/i.test(g)], ['cd-pm', g => /phân xưởng/i.test(g)], ['gc-ph', g => /phú mỹ/i.test(g)]] },
+  ops: { name: 'Trung tâm OPS (Nhà máy nhiệt điện Phú Mỹ 3, Phú Mỹ 2.2)', file: 'OPS (PM3, PM2.2)', px: [['cc-pm', g => /phú mỹ (3|2\.2)/i.test(g)], ['cd-pm', g => /phú mỹ (3|2\.2)/i.test(g)]] },
+  vt2: { name: 'Công ty Nhiệt điện Vĩnh Tân (Nhà máy nhiệt điện Vĩnh Tân 2)', file: 'CTNĐ Vinh Tan 2', px: [['cc-vt', g => /(vt|vĩnh tân )2/i.test(g)], ['cd-vt', g => /(vt|vĩnh tân )2/i.test(g)], ['gc-ph', g => /vĩnh tân/i.test(g)]] },
+  md: { name: 'Công ty Nhiệt điện Mông Dương (Nhà máy nhiệt điện Mông Dương 1)', file: 'CTNĐ Mong Duong 1', px: [['cc-md', () => true], ['cd-md', () => true], ['gc-ph', g => /mông dương/i.test(g)]] },
+  vt4: { name: 'Nhà máy nhiệt điện Vĩnh Tân 4', file: 'NMNĐ Vinh Tan 4', px: [['cc-vt', g => /(vt|vĩnh tân )4/i.test(g)], ['cd-vt', g => /(vt|vĩnh tân )4/i.test(g)]] }
+};
+function buildPL01(H, units, ctx, dest) {
+  const DS = PL_DEST[dest]; const D = H.days; const nC = D.length; const lastC = 1 + nC;
+  const wb = new XW.Book(); const ws = wb.sheet('Lich truc ' + dest.toUpperCase(), { cols: [16.5, ...D.map(() => nC > 4 ? 30 : 39)], landscape: true });
+  ws.merge(1, 1, 1, 2, ((ctx.org.company || [])[0]) || 'TỔNG CÔNG TY PHÁT ĐIỆN 3', { font: { sz: 13 }, h: 'center', v: 'center' });
+  ws.merge(2, 1, 2, 2, ((ctx.org.company || [])[1]) || 'CÔNG TY DỊCH VỤ SỬA CHỮA', { font: { b: true, sz: 13 }, h: 'center', v: 'center' });
+  ws.merge(3, 1, 3, 2, ((ctx.org.company || [])[2]) || 'CÁC NHÀ MÁY ĐIỆN EVNGENCO3', { font: { b: true, sz: 13 }, h: 'center', v: 'center' });
+  const first = D[0], last = D[D.length - 1]; const span = `từ ${first.ca1 ? '07h00' : '19h00'} ngày ${dmy(first.date)} đến 07h00 ngày ${dmy(nextDay(last.date))}`;
+  ws.merge(5, 1, 5, lastC, `LỊCH TRỰC CÔNG TY EPS TRONG DỊP ${holTitle(H)}`, { font: { b: true, sz: 14 }, h: 'center', v: 'center', wrap: true }); ws.height(5, 24);
+  ws.merge(6, 1, 6, lastC, `(Gửi ${DS.name})`, { font: { i: true, b: true }, h: 'center', v: 'center', wrap: true }); ws.height(6, 20);
+  const hb = { font: { b: true }, border: 'thin', h: 'center', v: 'center', wrap: true }, hn = { border: 'thin', h: 'center', v: 'center', wrap: true };
+  const lab = { border: 'thin', h: 'left', v: 'center', wrap: true }, sec = { font: { b: true }, border: 'thin', h: 'left', v: 'center', wrap: true }, sub = { font: { b: true, i: true }, border: 'thin', h: 'left', v: 'center', wrap: true };
+  const cellN = { border: 'thin', v: 'top', wrap: true }, cellC = { border: 'thin', h: 'center', v: 'center', wrap: true }, cellB = { font: { b: true }, border: 'thin', h: 'center', v: 'center', wrap: true };
+  let r = 8;
+  ws.set(r, 1, '', hb); ws.merge(r, 2, r, lastC, `Lịch trực ${H.name}\n(${span})`, hb); ws.height(r, 40); r++;
+  ws.set(r, 1, 'Ngày:', hb); D.forEach((d, i) => ws.set(r, 2 + i, `${dmy(d.date)} (${wdShort(d.date)})${amNote(d.date, H)}`, hb)); r++;
+  ws.set(r, 1, 'Từ:', hb); D.forEach((d, i) => ws.set(r, 2 + i, `${d.ca1 ? '07h00' : '19h00'} ${dmy(d.date)}`, hn)); r++;
+  ws.set(r, 1, 'Đến:', hb); D.forEach((d, i) => ws.set(r, 2 + i, `07h00 ${dmy(nextDay(d.date))}`, hn)); r++;
+  const band = (t, st) => { ws.merge(r, 1, r, lastC, t, st); r++; };
+  const LETTER = 'ABCDEFGH';
+  // A. Lãnh đạo, cán bộ
+  band('A. LÃNH ĐẠO, CÁN BỘ EPS', sec);
+  const who3 = sids => { const ss = sids.map(sid => sid && ctx.idx.get(sid));
+    [['Họ và tên:', s => s ? s.name : '-', cellB], ['Chức vụ:', s => s ? ((ctx.org.titles || {})[s.id] || s.title || '') : '', cellC], ['Số ĐT:', s => s ? (ctx.phones[s.id] || '') : '', cellC]]
+      .forEach(([l, f, st]) => { ws.set(r, 1, l, lab); ss.forEach((s, i) => ws.set(r, 2 + i, f(s), st)); r++; }); };
+  const L = H.lead || {};
+  band('I. Lãnh đạo EPS:', sec); who3(D.map(d => (L[d.date] || {}).ld));
+  band('II. Cán bộ các Phòng EPS:', sec); who3(D.map(d => (L[d.date] || {}).cb));
+  band('III. Cán bộ các Phân xưởng Sửa chữa:', sec);
+  DS.px.forEach(([pid], k) => { const u = units[pid]; band(`${k + 1}. ${PXI[pid].name}`, sub); who3(D.map(d => (u.canbo || {})[d.date])); });
+  // Các phân xưởng
+  const line = (e, n) => personLine(e, n, ctx);
+  const rowsFor = (lists, empty, numDot) => { const n = Math.max(1, ...lists.map(l => l ? l.length : 0));
+    for (let i = 0; i < n; i++) { ws.set(r, 1, numDot ? (i + 1) + '.' : String(i + 1), cellC);
+      lists.forEach((l, j) => ws.set(r, 2 + j, l == null ? '' : l.length ? (l[i] ? (numDot ? personLine(l[i], 0, ctx, true) : line(l[i], i + 1)) : '') : (i === 0 ? empty[j] : ''), numDot ? cellC : cellN)); r++; } };
+  const CA = [['c1', 'Ca 1: 12h/ca, từ 07h00 đến 19h00'], ['c2', 'Ca 2: 12h/ca, từ 19h00 đến 07h00 ngày hôm sau']];
+  DS.px.forEach(([pid, match], k) => {
+    const u = units[pid], p = PXI[pid]; const gis = u.groups.map((g, gi) => [g, gi]).filter(([g]) => match(g || ''));
+    band(`${LETTER[k + 1]}. ${p.full}`, sec);
+    if (pid === 'gc-ph') {
+      gis.forEach(([g, gi], gk) => {
+        band(`I. Trực công tác Gia công Phục hồi ${g}`, sec);
+        CA.forEach(([c, t], ci) => { band(`${ci + 1}. Trực ${t.charAt(0).toLowerCase() + t.slice(1)}`, lab);
+          const lists = D.map(d => caList(d).includes(c) ? ntFirst(u.roster[rkey(d.date, c, gi)] || []) : null);
+          rowsFor(lists, D.map(d => 'Theo lịch trực tăng cường'), false); });
+        [['tc', 'II. Trực tăng cường tại Đơn vị'], ['hd', 'III. Trực huy động đột xuất']].forEach(([key, t]) => {
+          const all = D.map(d => (u[key][d.date] || []).filter(e => (e.g || 0) === gi)); if (!all.some(l => l.length)) return;
+          band(t, sec);
+          CA.forEach(([c], ci) => { const lists = all.map(l => ntFirst(l.filter(e => (e.c || 'c2') === c))); if (!lists.some(l => l.length)) return;
+            band(`${ci + 1}. ${g.charAt(0).toUpperCase() + g.slice(1)} ca ${c === 'c1' ? 'ngày' : 'đêm'}`, lab); rowsFor(lists, D.map(() => '-'), true); });
+        });
+      });
+      return;
+    }
+    band('I. Trực ca:', sec);
+    CA.forEach(([c, t], ci) => {
+      if (!D.some(d => caList(d).includes(c))) return;
+      band(`${ci + 1}. ${t}`, lab);
+      gis.forEach(([g, gi]) => {
+        if (gis.length > 1) band(`${p.kind === 'CC' ? 'PXSC Cơ - Nhiệt' : 'PXSC Điện - Tự động'} ${g}`, sub);
+        const lists = D.map(d => caList(d).includes(c) ? ntFirst(u.roster[rkey(d.date, c, gi)] || []) : null);
+        rowsFor(lists, D.map(d => (u.follow || {})[rkey(d.date, c, gi)] ? 'Theo lịch trực tăng cường' : '-'), false);
+      });
+    });
+    [['tc', 'II. Trực tăng cường tại Đơn vị'], ['hd', 'III. Trực tăng cường, huy động đột xuất']].forEach(([key, t]) => {
+      const lists = D.map(d => ntFirst(u[key][d.date] || [])); if (!lists.some(l => l.length)) return;
+      band(t + ':', sec); rowsFor(lists, D.map(() => '-'), true);
+    });
+  });
+  r++;
+  ws.merge(r, 1, r, lastC, 'Ghi chú: (NT) là nhóm trưởng; (Ca SCTX) là nhân sự ca sửa chữa thường xuyên. Nhân sự trực tăng cường, huy động đột xuất luôn giữ liên lạc 24/24 và có mặt trong vòng 30 phút khi được huy động.', { font: { i: true }, wrap: true }); ws.height(r, 36);
+  ws.autoHeights(); return wb;
+}
 /* --- DK03: Lịch phục vụ công xa (PX GC-PH) --- */
 function buildDK03(H, units, ctx, wbIn) {
   const u = units['gc-ph']; const D = H.days; const lastC = 3 + D.length;
@@ -670,4 +750,4 @@ function buildRepDoc(kind, H, units, date, ctx, W, o) {
   return W.doc(b, { landscape: true, m: { t: 1440, b: 1134, l: 1440, r: 1440 } });
 }
 
-if (typeof module !== 'undefined') module.exports = { LUNAR, lunarText, amNote, isTetHol, extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
+if (typeof module !== 'undefined') module.exports = { buildPL01, PL_DEST, LUNAR, lunarText, amNote, isTetHol, extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
