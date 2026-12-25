@@ -747,7 +747,7 @@ function buildSumDoc(H, units, ctx, W, o) {
   b += P('', { after: 120 }) + chart(1);
   // II. Kết quả công tác
   b += P('II. KẾT QUẢ CÔNG TÁC SỬA CHỮA TRONG CA TRỰC', { b: true, keep: true, before: 120 });
-  b += P(`Các phân xưởng đã báo cáo ${repd}/${ks.length * PX.length} lượt ca trực (${Math.round(repd / Math.max(1, ks.length * PX.length) * 100)}%). Tổng số công tác sửa chữa đã thực hiện trong các ca trực: ${tot} công tác, trong đó hoàn thành ${done}${tot ? ` (${Math.round(done / tot * 100)}%)` : ''}, đang thực hiện/tồn ${run}. Có ${incs.length} lượt báo cáo bất thường, sự cố và ${atvs.length} lượt ghi nhận về AT-VSLĐ, PCCN.`, { first: 567, after: 120 });
+  b += P(`Các phân xưởng đã báo cáo ${repd}/${ks.length * PX.length} lượt ca trực (${Math.round(repd / Math.max(1, ks.length * PX.length) * 100)}%). Tổng số công tác sửa chữa đã thực hiện trong các ca trực: ${tot} công tác, trong đó hoàn thành ${done}${tot ? ` (${Math.round(done / tot * 100)}%)` : ''}, đang thực hiện/tồn ${run}. Có ${incs.length} lượt báo cáo bất thường, sự cố và ${atvs.length} lượt ghi nhận về AT-VSLĐ, PCCN. Chi tiết công tác còn tồn tại Phụ lục 1, bất thường và sự cố tại Phụ lục 2, công tác đã hoàn thành tại Phụ lục 3.`, { first: 567, after: 120 });
   b += T([...head('', ['Phân xưởng', 'Ca có báo cáo', 'Công tác', 'Hoàn thành', 'Đang thực hiện/ tồn', 'Tỷ lệ hoàn thành', 'Bất thường, sự cố (lượt)']),
     ...st.px.map(p => [{ t: PXI[p.id].short, b: true }, { t: `${p.shifts}/${ks.length}`, al: 'center' }, { t: String(p.total), al: 'center' }, { t: String(p.done), al: 'center' }, { t: String(p.run), al: 'center' }, { t: p.total ? Math.round(p.done / p.total * 100) + '%' : '–', al: 'center' }, { t: String(incs.filter(i => i.p.id === p.id).length), al: 'center' }])], pw([20, 13, 12, 13, 14, 14, 14]), { head: 1, sz: 12 });
   b += P('', { after: 120 }) + chart(2) + chart(3);
@@ -757,16 +757,35 @@ function buildSumDoc(H, units, ctx, W, o) {
     const notes = []; if (cov >= 1) notes.push('báo cáo đầy đủ các ca trực'); else notes.push(`còn ${ks.length - p.shifts} ca chưa có báo cáo`);
     if (pc != null) notes.push(pc >= 0.8 ? 'hoàn thành tốt các công tác trong ca' : 'còn nhiều công tác chưa hoàn thành, cần theo dõi chuyển tiếp'); if (ni) notes.push(`đã xử lý ${ni} lượt bất thường, sự cố`); if (x.over) notes.push(`${x.over} người vượt giới hạn giờ làm thêm, cần lưu ý bố trí luân phiên`);
     b += P([{ t: `${i + 1}. ${PXI[p.id].name}: `, b: true }, `bố trí ${x.slots} lượt trực ca (${x.eps} nhân sự EPS${x.ext ? `, ${x.ext} thuê ngoài/outsource` : ''}); báo cáo ${p.shifts}/${ks.length} ca; thực hiện ${p.total} công tác, hoàn thành ${p.done}${p.total ? ` (${Math.round(pc * 100)}%)` : ''}, đang thực hiện/tồn ${p.run}. `, { t: 'Nhận xét: ', i: true }, { t: notes.join('; ') + '.', i: true }], { ind: 284, after: 80 }); });
-  // IV. Bất thường, sự cố
+  // IV. Bất thường, sự cố (tóm tắt; chi tiết ở Phụ lục 2)
+  const short = t => { const one = t.replace(/\s+/g, ' '); return one.length > 160 ? one.slice(0, 157).replace(/\s+\S*$/, '') + '…' : one; };
   b += P('IV. BẤT THƯỜNG, SỰ CỐ TRONG DỊP LỄ', { b: true, keep: true, before: 120 });
-  b += incs.length ? incs.map(i => P([{ t: `- ${i.p.short} (${shiftLabel(i.k)}): `, b: true }, i.t], { ind: 284, after: 60 })).join('') : P('- Không ghi nhận bất thường, sự cố.', { ind: 284 });
+  b += incs.length ? P(`Có ${incs.length} lượt báo cáo bất thường, sự cố; diễn biến và quá trình xử lý chi tiết tại Phụ lục 2.`, { first: 567, after: 60 }) + incs.map((i, n) => P([{ t: `${n + 1}. ${i.p.short} (${shiftLabel(i.k)}): `, b: true }, short(i.t)], { ind: 284, after: 60 })).join('') : P('- Không ghi nhận bất thường, sự cố.', { ind: 284 });
   b += P('V. CÔNG TÁC AT-VSLĐ, PCCN', { b: true, keep: true, before: 120 });
   b += atvs.length ? atvs.map(i => P([{ t: `- ${i.p.short} (${shiftLabel(i.k)}): `, b: true }, i.t], { ind: 284, after: 60 })).join('') : P('- Công tác AT-VSLĐ, PCCN được đảm bảo, không xảy ra tai nạn lao động, cháy nổ.', { ind: 284 });
-  const back = st.items.filter(i => i.st === 'run');
+  const back = st.items.filter(i => i.st === 'run'), dn = st.items.filter(i => i.st !== 'run');
   b += P('VI. CÔNG TÁC CÒN TỒN, CHUYỂN TIẾP SAU DỊP LỄ', { b: true, keep: true, before: 120 });
-  b += back.length ? T([...head('', ['Stt', 'Phân xưởng', 'Nội dung công tác', 'Vị trí', 'Từ ca', 'Ghi chú']), ...back.map((i, n) => [{ t: String(n + 1), al: 'center' }, PXI[i.px].short, i.t, i.loc || '', shiftLabel(st.ks[i.first]), i.note || ''])], pw([6, 14, 36, 14, 14, 16]), { head: 1, sz: 12 }) : P('- Không có công tác tồn.', { ind: 284 });
+  b += back.length ? P(`Còn ${back.length} công tác đang thực hiện/tồn, chuyển tiếp sau dịp lễ: ${st.px.filter(p => p.run).map(p => `${PXI[p.id].short} ${p.run}`).join('; ')}. Chi tiết từng công tác tại Phụ lục 1.`, { first: 567 }) : P('- Không có công tác tồn.', { ind: 284 });
   b += P('VII. KIẾN NGHỊ, ĐỀ XUẤT', { b: true, keep: true, before: 120 }) + P('- …………………………………………………………………………………………', { ind: 284 }) + P('- …………………………………………………………………………………………', { ind: 284, after: 240 });
   b += T([[{ t: [{ t: 'Nơi nhận:\n', b: true, i: true, sz: 12 }, { t: '- Giám đốc (b/c);\n- Các Phó Giám đốc (b/c);\n- Các Phòng, Phân xưởng;\n- Lưu: VT, KT-AT.', sz: 11 }], al: 'left', va: 'top' }, { t: [{ t: 'PHÒNG KỸ THUẬT - AN TOÀN\n\n\n\n\n', b: true }, { t: cfg.reporter || '', b: true }], al: 'center', va: 'top' }]], pw([50, 50]), { noBorder: true });
+  // ===== PHỤ LỤC =====
+  const PB = W === DW ? '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' : '<div style="border-top:2px dashed #999;margin:18pt 0 10pt"></div>';
+  const appx = (n, t) => PB + P(`PHỤ LỤC ${n}`, { al: 'center', b: true, sz: 14, after: 0 }) + P(t, { al: 'center', b: true, after: 0 }) + P(`(Kèm theo Báo cáo tổng kết công tác trực ${cfg.title})`, { al: 'center', i: true, after: 160 });
+  const hd = cells => cells.map(c => ({ t: c, b: true, al: 'center', fill: 'E8F1EE' }));
+  const grpRows = (list, ncol, rowFn) => { const out = []; let n = 0; PX.forEach(p => { const l = list.filter(i => i.px === p.id); if (!l.length) return;
+    out.push([{ t: `${PXI[p.id].name} (${l.length})`, b: true, span: ncol, fill: 'F5F5F5' }]); l.forEach(i => out.push(rowFn(i, ++n))); }); return out; };
+  const caRange = i => i.first === i.last ? shiftLabel(st.ks[i.first]) : `${shiftLabel(st.ks[i.first])} → ${shiftLabel(st.ks[i.last])}`;
+  // Phụ lục 1: công tác tồn
+  b += appx(1, 'CHI TIẾT CÔNG TÁC CÒN TỒN, CHUYỂN TIẾP SAU DỊP LỄ');
+  b += back.length ? T([hd(['Stt', 'Nội dung công tác', 'Vị trí/ thiết bị', 'Theo dõi qua các ca', 'Số ca', 'Tình trạng, hướng xử lý']),
+    ...grpRows(back, 6, (i, n) => [{ t: String(n), al: 'center' }, i.t, i.loc || '', caRange(i), { t: String(i.last - i.first + 1), al: 'center' }, i.note || 'Đang thực hiện, chuyển tiếp ca sau'])], pw([6, 34, 14, 20, 7, 19]), { head: 1, sz: 11 }) : P('Không có công tác tồn.', { al: 'center', i: true });
+  // Phụ lục 2: bất thường, sự cố
+  b += appx(2, 'CHI TIẾT BẤT THƯỜNG, SỰ CỐ VÀ QUÁ TRÌNH XỬ LÝ');
+  b += incs.length ? T([hd(['Stt', 'Phân xưởng', 'Ca trực', 'Diễn biến, nguyên nhân và quá trình xử lý']), ...incs.map((i, n) => [{ t: String(n + 1), al: 'center', va: 'top' }, { t: i.p.short, va: 'top' }, { t: shiftLabel(i.k), va: 'top' }, { t: i.t, va: 'top', al: 'both' }])], pw([6, 13, 13, 68]), { head: 1, sz: 11 }) : P('Không ghi nhận bất thường, sự cố.', { al: 'center', i: true });
+  // Phụ lục 3: công tác đã hoàn thành
+  b += appx(3, 'DANH SÁCH CÔNG TÁC SỬA CHỮA ĐÃ HOÀN THÀNH TRONG CÁC CA TRỰC');
+  b += dn.length ? T([hd(['Stt', 'Nội dung công tác', 'Vị trí/ thiết bị', 'Thực hiện trong ca', 'Ghi chú']),
+    ...grpRows(dn, 5, (i, n) => [{ t: String(n), al: 'center' }, i.t, i.loc || '', caRange(i), i.note || ''])], pw([6, 40, 15, 22, 17]), { head: 1, sz: 11 }) : P('Chưa có công tác hoàn thành được báo cáo.', { al: 'center', i: true });
   return W === DW ? W.doc(b, { images: (o.images || []) }) : W.doc(b);
 }
 /* --- PL01: Danh sách nhân sự trực gửi từng Đơn vị phát điện --- */
