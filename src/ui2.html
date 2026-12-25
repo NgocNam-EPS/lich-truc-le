@@ -1381,18 +1381,6 @@ function viewRep(px) {
   return html;
 }
 /* ===== Đánh giá công tác sửa chữa trong ca trực (biểu đồ) ===== */
-function repStats(h, units) {
-  const ks = shiftKeys(h); const per = ks.map(k => ({ k, done: 0, run: 0, inc: 0 })); const px = {}; const items = {};
-  PX.forEach(p => { px[p.id] = { id: p.id, total: 0, done: 0, run: 0, shifts: 0 }; });
-  ks.forEach((k, i) => PX.forEach(p => { const r = repOf(units[p.id], k); const ws = (r.works || []).filter(w => w.t);
-    if (ws.length || r.inc || r.atv) px[p.id].shifts++;
-    if (r.inc) per[i].inc++;
-    ws.forEach(w => { if (w.st === 'run') per[i].run++; else per[i].done++;
-      const id = p.id + '|' + normName(w.t); const it = items[id] = items[id] || { px: p.id, t: w.t, loc: w.loc, first: i, last: i, n: 0, st: w.st, note: w.note };
-      it.last = i; it.n++; it.st = w.st; it.note = w.note || it.note; it.loc = w.loc || it.loc; }); }));
-  Object.values(items).forEach(it => { const o = px[it.px]; o.total++; if (it.st === 'run') o.run++; else o.done++; });
-  return { ks, per, px: PX.map(p => px[p.id]), items: Object.values(items) };
-}
 function svgBars(rows, o) {
   /* rows: [{ label, parts: [{ v, c, n }] }] ; cột đứng xếp chồng */
   const W = Math.max(360, rows.length * (o.bw || 64) + 60), Hh = 220, top = 18, bot = 46, left = 34; const max = Math.max(1, ...rows.map(r => r.parts.reduce((a, p) => a + p.v, 0)));
@@ -1426,7 +1414,7 @@ function viewRepAll() {
   const DK = dayKeys(h, date); const rows = PX.map(p => { const rr = DK.map(k => repOf(units[p.id], k)); const r = { inc: rr.map(x => x.inc).filter(Boolean).join('; '), atv: rr.map(x => x.atv).filter(Boolean).join('; ') }; const n = DK.map(k => `${k.endsWith('c1') ? 'Ngày' : 'Đêm'}: ${(repOf(units[p.id], k).works || []).filter(w => w.t).length}`).join(' · '); const pl = PX.filter(q => q.area === p.area).some(q => PLANTS.filter(x => x.a === p.area).some(x => DK.some(k => (repOf(units[q.id], k).plants || {})[x.k])));
     return `<tr><td><b>${esc(p.short)}</b></td><td>${n}</td><td>${PLANTS.some(x => x.a === p.area) ? (pl ? 'Đã cập nhật' : '<span class="hint">Theo ngày trước</span>') : '<span class="hint">—</span>'}</td><td>${r.inc ? esc(r.inc) : '<span class="hint">Không</span>'}</td><td>${r.atv ? esc(r.atv) : '<span class="hint">Không</span>'}</td></tr>`; }).join('');
   return `<section class="card stack"><div class="row between"><div><h2>Báo cáo trực lễ · ${wdShort(date)} ${dmy(date)}${amNote(date, h)}</h2><p class="hint">${repSpan(date)}</p></div>${repDateBar()}</div>
-    <div class="row"><button class="btn primary" data-act="repPrev" data-k="eps">Xem trước & xuất báo cáo nội bộ EPS</button><button class="btn primary" data-act="repPrev" data-k="tct">Xem trước & xuất báo cáo gửi TCT</button></div></section>
+    <div class="row"><button class="btn primary" data-act="repPrev" data-k="eps">Xem trước & xuất báo cáo nội bộ EPS</button><button class="btn primary" data-act="repPrev" data-k="tct">Xem trước & xuất báo cáo gửi TCT</button><button class="btn" data-act="repPrev" data-k="sum" title="Tổng kết, đánh giá cả dịp lễ kèm biểu đồ theo phân xưởng và theo ca">Báo cáo tổng kết cả dịp lễ (nội bộ)</button></div></section>
   <section class="card stack"><h2>Thông tin chung trên báo cáo</h2>
     <div class="row" style="align-items:flex-end;flex-wrap:wrap">
       <label class="field grow" style="min-width:260px"><span>Căn cứ văn bản (số, ngày) – bản gửi TCT</span><input id="rc_ref" type="text" value="${esc(cfg.ref)}" placeholder="vd: 2770/GENCO3-KT-AT&MT ngày 17/08/2026" data-ch="repCfg" data-f="ref" ${dis}></label>
@@ -1449,8 +1437,27 @@ function prjViewDrawer(P) {
     <div class="body">${rows || '<p class="hint">Chưa có nhân sự.</p>'}</div></aside>`;
 }
 function pxRepOpt(P) { const key = curRepKey(); const date = key.split('|')[0]; return { date, opt: { px: P.px, keys: P.scope === 'day' ? dayKeys(H(), date) : [key] } }; }
+function sumPrevDrawer() {
+  let html = ''; try { html = buildSumDoc(HX(), allUnits(), ctx(), DH, { img: c => `<div style="text-align:center;margin:6pt 0 2pt">${c.svg.replace(/ width="\d+" height="\d+"/, ' width="100%" style="max-width:' + c.w + 'px;height:auto"')}</div>` }); } catch (e) { html = `<p class="hint">Không tạo được bản xem trước: ${esc(e.message || e)}</p>`; }
+  const h = H();
+  return `<div class="scrim" data-act="close"></div><aside class="drawer wide" role="dialog" aria-label="Xem trước báo cáo tổng kết"><div class="row between" style="flex-wrap:wrap;gap:8px"><div><h2>Báo cáo tổng kết cả dịp lễ · nội bộ</h2><p class="hint">${esc(h.name)} · số liệu lấy từ lịch trực, giờ làm thêm và báo cáo ca trực của các phân xưởng</p></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn primary" data-act="repExport" data-k="sum">Tải file Word</button><button class="btn" data-act="close">Đóng</button></div></div>
+    <div class="body prevwrap">${html}</div></aside>`;
+}
+function svgPng(svg, w, h) {
+  return new Promise((ok, no) => { const img = new Image(); img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    c.toBlob(b => b ? b.arrayBuffer().then(a => ok(new Uint8Array(a))) : no(new Error('Không tạo được ảnh biểu đồ')), 'image/png'); }; img.onerror = () => no(new Error('Không vẽ được biểu đồ')); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+}
+async function sumExport() {
+  const h = H(); if (!h) return; if (!dl) { toast('Chế độ xem này không cho tải file.'); return; }
+  try { const units = allUnits(), cx = ctx(), HH = HX(); const D = sumData(HH, units, cx); const charts = sumCharts(HH, units, cx, D);
+    const images = []; for (const c of charts) images.push({ id: c.id, data: await svgPng(c.svg, c.w, c.h) });
+    const bytes = buildSumDoc(HH, units, cx, DW, { data: D, charts, images, img: c => DW.IMG(c.id, c.w, c.h) });
+    await dl.save({ filename: `BC tong ket truc le - ${(h.title || h.name).replace(/[\\/:*?"<>|]/g, '-')}.docx`, data: new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) }); toast('Đã lưu file.'); }
+  catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); }
+}
 function repPrevDrawer(P) {
-  const h = H(); if (!h) return ''; if (P.px) return repPrevPxDrawer(P); const date = curRepDate(); let html = '';
+  const h = H(); if (!h) return ''; if (P.px) return repPrevPxDrawer(P); if (P.kind === 'sum') return sumPrevDrawer(); const date = curRepDate(); let html = '';
   try { html = buildRepDoc(P.kind, HX(), allUnits(), date, ctx(), DH); } catch (e) { html = `<p class="hint">Không tạo được bản xem trước: ${esc(e.message || e)}</p>`; }
   return `<div class="scrim" data-act="close"></div><aside class="drawer wide" role="dialog" aria-label="Xem trước báo cáo"><div class="row between" style="flex-wrap:wrap;gap:8px"><div><h2>Xem trước báo cáo · ${wdShort(date)} ${dmy(date)}</h2><p class="hint">${repSpan(date)}</p></div>
     <div class="row" style="gap:6px;flex-wrap:wrap"><div class="seg" role="group" aria-label="Loại báo cáo"><button data-act="repPrev" data-k="eps" aria-pressed="${P.kind === 'eps'}">Nội bộ EPS</button><button data-act="repPrev" data-k="tct" aria-pressed="${P.kind === 'tct'}">Gửi TCT</button></div>
@@ -1474,6 +1481,7 @@ async function repExportPx() {
   catch (e) { if (!e || e.code !== 'declined') toast('Không xuất được file: ' + ((e && (e.message || e.code)) || e)); }
 }
 async function repExport(kind) {
+  if (kind === 'sum') return sumExport();
   const h = H(); if (!h) return; if (!dl) { toast('Chế độ xem này không cho tải file.'); return; }
   const date = curRepDate();
   try { const bytes = buildRepDoc(kind, HX(), allUnits(), date, ctx()); const [y, m, d] = date.split('-');

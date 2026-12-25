@@ -322,6 +322,108 @@ function buildDK02(H, units, ctx) {
   return wb;
 }
 
+function repStats(h, units) {
+  const ks = shiftKeys(h); const per = ks.map(k => ({ k, done: 0, run: 0, inc: 0 })); const px = {}; const items = {};
+  PX.forEach(p => { px[p.id] = { id: p.id, total: 0, done: 0, run: 0, shifts: 0 }; });
+  ks.forEach((k, i) => PX.forEach(p => { const r = repOf(units[p.id], k); const ws = (r.works || []).filter(w => w.t);
+    if (ws.length || r.inc || r.atv) px[p.id].shifts++;
+    if (r.inc) per[i].inc++;
+    ws.forEach(w => { if (w.st === 'run') per[i].run++; else per[i].done++;
+      const id = p.id + '|' + normName(w.t); const it = items[id] = items[id] || { px: p.id, t: w.t, loc: w.loc, first: i, last: i, n: 0, st: w.st, note: w.note };
+      it.last = i; it.n++; it.st = w.st; it.note = w.note || it.note; it.loc = w.loc || it.loc; }); }));
+  Object.values(items).forEach(it => { const o = px[it.px]; o.total++; if (it.st === 'run') o.run++; else o.done++; });
+  return { ks, per, px: PX.map(p => px[p.id]), items: Object.values(items) };
+}
+
+/* ===== Báo cáo tổng kết cả dịp lễ (nội bộ) ===== */
+const SUM_PXC = ['#0A6656', '#2F6FB5', '#C2701E', '#7A4FB0', '#B23A5B', '#4E8F2E', '#8A6D3B'];
+function svgChart(rows, o) {
+  /* rows: [{ label, parts: [{ v, c, n }] }]; o.mode 'stack' (xếp chồng) | 'group' (cạnh nhau); o.pct: trục %; o.legend: [[màu, tên]] */
+  const x = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const F = 'font-family="Arial, Helvetica, sans-serif"';
+  const W = o.w || 900, Hh = o.h || 360, legH = o.legend ? 30 : 6, top = legH + 18, bot = 52, left = 46, right = 12;
+  const grp = o.mode === 'group'; const tots = rows.map(r => grp ? Math.max(0, ...r.parts.map(p => p.v)) : r.parts.reduce((a, p) => a + p.v, 0));
+  let tmax = o.pct ? 100 : Math.max(1, ...tots); let step = o.pct ? 20 : Math.max(1, Math.ceil(tmax / 5)); if (!o.pct) { const m = [1, 2, 5, 10, 20, 25, 50, 100].find(s => s >= step) || step; step = m; tmax = step * Math.ceil(tmax / step); }
+  const y = v => top + (Hh - top - bot) * (1 - v / tmax); const gx = (W - left - right) / Math.max(1, rows.length);
+  let g = `<rect width="${W}" height="${Hh}" fill="#ffffff"/>`;
+  if (o.legend) { let lx = left; o.legend.forEach(([c, n]) => { g += `<rect x="${lx}" y="8" width="13" height="13" rx="2" fill="${c}"/><text x="${lx + 18}" y="19" font-size="13" ${F} fill="#333">${x(n)}</text>`; lx += 34 + String(n).length * 8; }); }
+  for (let v = 0; v <= tmax; v += step) g += `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" stroke="#e1e4e3"/><text x="${left - 7}" y="${y(v) + 4}" text-anchor="end" font-size="12" ${F} fill="#666">${v}${o.pct ? '%' : ''}</text>`;
+  g += `<line x1="${left}" x2="${W - right}" y1="${y(0)}" y2="${y(0)}" stroke="#999"/>`;
+  rows.forEach((r, i) => { const cx = left + gx * i + gx / 2;
+    if (grp) { const n = r.parts.length; const bw = Math.min(30, gx * 0.78 / n); r.parts.forEach((p, j) => { const bx = cx - bw * n / 2 + j * bw; const y1 = y(p.v);
+        g += `<rect x="${bx + 1}" y="${y1}" width="${bw - 2}" height="${Math.max(0, y(0) - y1)}" rx="2" fill="${p.c}"/>`;
+        if (p.lab != null) g += `<text x="${bx + bw / 2}" y="${y1 - 4}" text-anchor="middle" font-size="11" ${F} font-weight="700" fill="#333">${x(p.lab)}</text>`; }); }
+    else { const bw = Math.min(44, gx * 0.6); let acc = 0;
+      r.parts.forEach(p => { if (!p.v) return; const y1 = y(acc + p.v), y0 = y(acc); g += `<rect x="${cx - bw / 2}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - (y0 - y1 > 2 ? 1 : 0))}" fill="${p.c}"/>`;
+        if (o.inner && y0 - y1 >= 14) g += `<text x="${cx}" y="${(y0 + y1) / 2 + 4}" text-anchor="middle" font-size="10.5" ${F} fill="#fff">${p.v}</text>`; acc += p.v; });
+      g += `<text x="${cx}" y="${y(acc) - 5}" text-anchor="middle" font-size="12.5" ${F} font-weight="700" fill="#222">${acc}</text>`; }
+    String(r.label).split('\n').forEach((l, li) => { g += `<text x="${cx}" y="${Hh - bot + 17 + li * 15}" text-anchor="middle" font-size="12" ${F} fill="#333">${x(l)}</text>`; }); });
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}">${g}</svg>`, w: W, h: Hh };
+}
+function sumData(H, units, ctx) {
+  const ks = shiftKeys(H); const st = repStats(H, units);
+  const ppl = PX.map(p => { const u = units[p.id]; const per = ks.map(k => { const [d, c] = k.split('|'); let n = 0, os = 0; (u.groups || []).forEach((g, gi) => ((u.roster || {})[rkey(d, c, gi)] || []).forEach(e => { n++; if (e.k === 'os' || e.k === 'thue') os++; })); return { n, os }; });
+    const eps = new Set(), ext = new Set(); H.days.forEach(day => caList(day).forEach(c => (u.groups || []).forEach((g, gi) => ((u.roster || {})[rkey(day.date, c, gi)] || []).forEach(e => { if (e.k === 'eps' || e.k === 'sctx') eps.add(e.sid || normName(e.name)); else ext.add(normName(e.name)); }))));
+    const ot = otRows(u, H, ctx); return { p, per, slots: per.reduce((a, q) => a + q.n, 0), eps: eps.size, ext: ext.size, otH: ot.reduce((a, r) => a + (r.duty || 0), 0), over: ot.filter(r => r.level === 'over').length }; });
+  const incs = [], atvs = []; ks.forEach(k => PX.forEach(p => { const r = repOf(units[p.id], k); if ((r.inc || '').trim()) incs.push({ p, k, t: r.inc.trim() }); if ((r.atv || '').trim()) atvs.push({ p, k, t: r.atv.trim() }); }));
+  return { ks, st, ppl, incs, atvs };
+}
+function sumCharts(H, units, ctx, D) {
+  D = D || sumData(H, units, ctx); const { ks, st, ppl } = D; const C = { done: '#1F7A4D', run: '#D08A12', cov: '#2F6FB5' };
+  const sl = k => { const [d, c] = k.split('|'); return `${dm(d)}\n${c === 'c1' ? 'Ngày' : 'Đêm'}`; };
+  const wide = Math.max(900, ks.length * 62 + 80);
+  return [
+    Object.assign({ id: 1, title: 'Biểu đồ 1. Số người trực của từng phân xưởng theo ca' }, svgChart(ks.map((k, i) => ({ label: sl(k), parts: ppl.map((x, j) => ({ v: x.per[i].n, c: SUM_PXC[j] })) })), { w: wide, legend: PX.map((p, j) => [SUM_PXC[j], p.short]), inner: true })),
+    Object.assign({ id: 2, title: 'Biểu đồ 2. Công tác sửa chữa trong ca trực theo phân xưởng' }, svgChart(st.px.map(p => ({ label: PXI[p.id].short.replace(' ', '\n'), parts: [{ v: p.done, c: C.done }, { v: p.run, c: C.run }] })), { legend: [[C.done, 'Hoàn thành'], [C.run, 'Đang thực hiện / tồn']], inner: true })),
+    Object.assign({ id: 3, title: 'Biểu đồ 3. Số công tác báo cáo theo từng ca trực' }, svgChart(st.per.map(p => ({ label: sl(p.k), parts: [{ v: p.done, c: C.done }, { v: p.run, c: C.run }] })), { w: wide, legend: [[C.done, 'Hoàn thành'], [C.run, 'Đang thực hiện']], inner: true })),
+    Object.assign({ id: 4, title: 'Biểu đồ 4. Đánh giá từng phân xưởng: tỷ lệ ca có báo cáo và tỷ lệ công tác hoàn thành' }, svgChart(st.px.map(p => { const cov = Math.round(p.shifts / Math.max(1, ks.length) * 100), done = p.total ? Math.round(p.done / p.total * 100) : 0;
+      return { label: PXI[p.id].short.replace(' ', '\n'), parts: [{ v: cov, c: C.cov, lab: cov + '%' }, { v: done, c: C.done, lab: p.total ? done + '%' : '–' }] }; }), { mode: 'group', pct: true, legend: [[C.cov, 'Tỷ lệ ca có báo cáo'], [C.done, 'Tỷ lệ công tác hoàn thành']] }))
+  ];
+}
+function buildSumDoc(H, units, ctx, W, o) {
+  W = W || DW; o = o || {}; const P = W.P, T = W.T; const cfg = repCfg(units, H); const D = o.data || sumData(H, units, ctx); const { ks, st, ppl, incs, atvs } = D;
+  const charts = o.charts || sumCharts(H, units, ctx, D); const USE = 9354; const pw = pc => { const s = pc.reduce((a, b) => a + b, 0); const w = pc.map(p => Math.round(p / s * USE)); w[w.length - 1] += USE - w.reduce((a, b) => a + b, 0); return w; };
+  const first = H.days[0], last = H.days[H.days.length - 1]; const span = `từ ${first.ca1 === false ? '19h00' : '07h00'} ngày ${dmy(first.date)} đến 07h00 ngày ${dmy(nextIso(last.date))}`;
+  const now = new Date(); const fh2 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
+  const chart = id => { const c = charts.find(x => x.id === id); return (o.img ? o.img(c) : '') + P(c.title, { al: 'center', i: true, sz: 12, after: 160 }); };
+  const head = (t, cells) => [cells.map(c => ({ t: c, b: true, al: 'center', fill: 'E8F1EE' }))];
+  let b = '';
+  b += T([[{ t: [{ t: 'CÔNG TY DỊCH VỤ SỬA CHỮA\nCÁC NHÀ MÁY ĐIỆN EVNGENCO3\n', b: true, sz: 12 }, { t: 'PHÒNG KỸ THUẬT - AN TOÀN', b: true, sz: 12 }], al: 'center' },
+    { t: [{ t: 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\n', b: true, sz: 12 }, { t: 'Độc lập - Tự do - Hạnh phúc\n\n', b: true, sz: 13 }, { t: `${cfg.place}, ngày ${now.getDate()} tháng ${now.getMonth() + 1} năm ${now.getFullYear()}`, i: true }], al: 'center' }]], pw([42, 58]), { noBorder: true });
+  b += P('BÁO CÁO TỔNG KẾT', { al: 'center', b: true, sz: 14, before: 240, after: 0 }) + P('Đánh giá công tác trực lễ, sửa chữa trong ca trực', { al: 'center', b: true, after: 0 }) + P(`trong dịp ${cfg.title}`, { al: 'center', b: true, after: 0 }) + P(`(${span})`, { al: 'center', i: true, after: 240 });
+  // I. Tình hình chung
+  const slots = ppl.reduce((a, x) => a + x.slots, 0), eps = ppl.reduce((a, x) => a + x.eps, 0), ext = ppl.reduce((a, x) => a + x.ext, 0), otH = ppl.reduce((a, x) => a + x.otH, 0), over = ppl.reduce((a, x) => a + x.over, 0);
+  const tot = st.items.length, done = st.items.filter(i => i.st !== 'run').length, run = tot - done; const repd = st.px.reduce((a, p) => a + p.shifts, 0);
+  b += P('I. TÌNH HÌNH CHUNG', { b: true, keep: true, before: 120 });
+  b += P(`Dịp ${cfg.title} có ${H.days.length} ngày với ${ks.length} ca trực (ca ngày 07h00–19h00, ca đêm 19h00–07h00). Các phân xưởng đã bố trí tổng cộng ${slots} lượt người trực ca, gồm ${eps} nhân sự EPS (kể cả Ca SCTX) và ${ext} người thuê ngoài/outsource; tổng giờ làm thêm trực lễ của nhân sự EPS là ${fh2(otH)} giờ${over ? `, có ${over} người vượt giới hạn giờ làm thêm` : ''}.`, { first: 567, after: 120 });
+  b += T([...head('', ['Phân xưởng', 'Lượt trực ca', 'Nhân sự EPS (người)', 'Thuê ngoài/ outsource (người)', 'Giờ làm thêm (giờ)', 'Vượt giới hạn (người)']),
+    ...ppl.map(x => [{ t: x.p.short, b: true }, { t: String(x.slots), al: 'center' }, { t: String(x.eps), al: 'center' }, { t: String(x.ext), al: 'center' }, { t: fh2(x.otH), al: 'center' }, { t: String(x.over), al: 'center' }]),
+    [{ t: 'Cộng', b: true }, { t: String(slots), al: 'center', b: true }, { t: String(eps), al: 'center', b: true }, { t: String(ext), al: 'center', b: true }, { t: fh2(otH), al: 'center', b: true }, { t: String(over), al: 'center', b: true }]], pw([22, 14, 16, 18, 16, 14]), { head: 1, sz: 12 });
+  b += P('', { after: 120 }) + chart(1);
+  // II. Kết quả công tác
+  b += P('II. KẾT QUẢ CÔNG TÁC SỬA CHỮA TRONG CA TRỰC', { b: true, keep: true, before: 120 });
+  b += P(`Các phân xưởng đã báo cáo ${repd}/${ks.length * PX.length} lượt ca trực (${Math.round(repd / Math.max(1, ks.length * PX.length) * 100)}%). Tổng số công tác sửa chữa đã thực hiện trong các ca trực: ${tot} công tác, trong đó hoàn thành ${done}${tot ? ` (${Math.round(done / tot * 100)}%)` : ''}, đang thực hiện/tồn ${run}. Có ${incs.length} lượt báo cáo bất thường, sự cố và ${atvs.length} lượt ghi nhận về AT-VSLĐ, PCCN.`, { first: 567, after: 120 });
+  b += T([...head('', ['Phân xưởng', 'Ca có báo cáo', 'Công tác', 'Hoàn thành', 'Đang thực hiện/ tồn', 'Tỷ lệ hoàn thành', 'Bất thường, sự cố (lượt)']),
+    ...st.px.map(p => [{ t: PXI[p.id].short, b: true }, { t: `${p.shifts}/${ks.length}`, al: 'center' }, { t: String(p.total), al: 'center' }, { t: String(p.done), al: 'center' }, { t: String(p.run), al: 'center' }, { t: p.total ? Math.round(p.done / p.total * 100) + '%' : '–', al: 'center' }, { t: String(incs.filter(i => i.p.id === p.id).length), al: 'center' }])], pw([20, 13, 12, 13, 14, 14, 14]), { head: 1, sz: 12 });
+  b += P('', { after: 120 }) + chart(2) + chart(3);
+  // III. Đánh giá từng phân xưởng
+  b += P('III. ĐÁNH GIÁ TỪNG PHÂN XƯỞNG', { b: true, keep: true, before: 120 }) + chart(4);
+  st.px.forEach((p, i) => { const x = ppl.find(q => q.p.id === p.id); const cov = p.shifts / Math.max(1, ks.length); const pc = p.total ? p.done / p.total : null; const ni = incs.filter(q => q.p.id === p.id).length;
+    const notes = []; if (cov >= 1) notes.push('báo cáo đầy đủ các ca trực'); else notes.push(`còn ${ks.length - p.shifts} ca chưa có báo cáo`);
+    if (pc != null) notes.push(pc >= 0.8 ? 'hoàn thành tốt các công tác trong ca' : 'còn nhiều công tác chưa hoàn thành, cần theo dõi chuyển tiếp'); if (ni) notes.push(`đã xử lý ${ni} lượt bất thường, sự cố`); if (x.over) notes.push(`${x.over} người vượt giới hạn giờ làm thêm, cần lưu ý bố trí luân phiên`);
+    b += P([{ t: `${i + 1}. ${PXI[p.id].name}: `, b: true }, `bố trí ${x.slots} lượt trực ca (${x.eps} nhân sự EPS${x.ext ? `, ${x.ext} thuê ngoài/outsource` : ''}); báo cáo ${p.shifts}/${ks.length} ca; thực hiện ${p.total} công tác, hoàn thành ${p.done}${p.total ? ` (${Math.round(pc * 100)}%)` : ''}, đang thực hiện/tồn ${p.run}. `, { t: 'Nhận xét: ', i: true }, { t: notes.join('; ') + '.', i: true }], { ind: 284, after: 80 }); });
+  // IV. Bất thường, sự cố
+  b += P('IV. BẤT THƯỜNG, SỰ CỐ TRONG DỊP LỄ', { b: true, keep: true, before: 120 });
+  b += incs.length ? incs.map(i => P([{ t: `- ${i.p.short} (${shiftLabel(i.k)}): `, b: true }, i.t], { ind: 284, after: 60 })).join('') : P('- Không ghi nhận bất thường, sự cố.', { ind: 284 });
+  b += P('V. CÔNG TÁC AT-VSLĐ, PCCN', { b: true, keep: true, before: 120 });
+  b += atvs.length ? atvs.map(i => P([{ t: `- ${i.p.short} (${shiftLabel(i.k)}): `, b: true }, i.t], { ind: 284, after: 60 })).join('') : P('- Công tác AT-VSLĐ, PCCN được đảm bảo, không xảy ra tai nạn lao động, cháy nổ.', { ind: 284 });
+  const back = st.items.filter(i => i.st === 'run');
+  b += P('VI. CÔNG TÁC CÒN TỒN, CHUYỂN TIẾP SAU DỊP LỄ', { b: true, keep: true, before: 120 });
+  b += back.length ? T([...head('', ['Stt', 'Phân xưởng', 'Nội dung công tác', 'Vị trí', 'Từ ca', 'Ghi chú']), ...back.map((i, n) => [{ t: String(n + 1), al: 'center' }, PXI[i.px].short, i.t, i.loc || '', shiftLabel(st.ks[i.first]), i.note || ''])], pw([6, 14, 36, 14, 14, 16]), { head: 1, sz: 12 }) : P('- Không có công tác tồn.', { ind: 284 });
+  b += P('VII. KIẾN NGHỊ, ĐỀ XUẤT', { b: true, keep: true, before: 120 }) + P('- …………………………………………………………………………………………', { ind: 284 }) + P('- …………………………………………………………………………………………', { ind: 284, after: 240 });
+  b += T([[{ t: [{ t: 'Nơi nhận:\n', b: true, i: true, sz: 12 }, { t: '- Giám đốc (b/c);\n- Các Phó Giám đốc (b/c);\n- Các Phòng, Phân xưởng;\n- Lưu: VT, KT-AT.', sz: 11 }], al: 'left', va: 'top' }, { t: [{ t: 'PHÒNG KỸ THUẬT - AN TOÀN\n\n\n\n\n', b: true }, { t: cfg.reporter || '', b: true }], al: 'center', va: 'top' }]], pw([50, 50]), { noBorder: true });
+  return W === DW ? W.doc(b, { images: (o.images || []) }) : W.doc(b);
+}
 /* --- PL01: Danh sách nhân sự trực gửi từng Đơn vị phát điện --- */
 const PL_DEST = {
   pm: { name: 'Công ty Nhiệt điện Phú Mỹ', file: 'CTNĐ Phu My', px: [['cc-pm', g => /phân xưởng/i.test(g)], ['cd-pm', g => /phân xưởng/i.test(g)], ['gc-ph', g => /phú mỹ/i.test(g)]] },
@@ -668,17 +770,20 @@ const DW = (() => {
       return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${sp > 1 ? `<w:gridSpan w:val="${sp}"/>` : ''}${c.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${c.fill}"/>` : ''}<w:vAlign w:val="${c.va || 'center'}"/></w:tcPr>${paras}</w:tc>`; }).join('')}</w:tr>`; };
     return `<w:tbl><w:tblPr><w:tblW w:w="${tot}" w:type="dxa"/>${o.center ? '<w:jc w:val="center"/>' : ''}<w:tblBorders>${o.noBorder ? '' : B}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="30" w:type="dxa"/><w:left w:w="70" w:type="dxa"/><w:bottom w:w="30" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.map(tr).join('')}</w:tbl>`;
   }
+  /* Ảnh PNG chèn giữa dòng: id số, kích thước theo px (96 dpi), co theo bề rộng tối đa maxW (twip) */
+  function IMG(id, wpx, hpx, maxW) { const emu = 9525; let w = wpx * emu, h = hpx * emu; const mx = (maxW || 9354) * 635; if (w > mx) { h = Math.round(h * mx / w); w = mx; }
+    return `<w:p><w:pPr><w:keepNext/><w:spacing w:before="60" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${id}" name="Bieu do ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="chart${id}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rImg${id}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; }
   function doc(body, o = {}) {
     const W = o.landscape ? 16838 : 11906, Hh = o.landscape ? 11906 : 16838; const m = Object.assign({ t: 1000, b: 1000, l: 1418, r: 1134 }, o.m || {});
     const files = [
-      { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
+      { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
       { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
-      { name: 'word/_rels/document.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: 'word/_rels/document.xml.rels', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + (o.images || []).map(im => `<Relationship Id="rImg${im.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/chart${im.id}.png"/>`).join('') + '</Relationships>' },
       { name: 'word/styles.xml', data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="26"/><w:szCs w:val="26"/><w:lang w:val="vi-VN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>' },
-      { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="${W}" w:h="${Hh}"${o.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m.t}" w:right="${m.r}" w:bottom="${m.b}" w:left="${m.l}" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>` }];
+      { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="${W}" w:h="${Hh}"${o.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="${m.t}" w:right="${m.r}" w:bottom="${m.b}" w:left="${m.l}" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>` }, ...(o.images || []).map(im => ({ name: `word/media/chart${im.id}.png`, data: im.data }))];
     return XW.zip(files);
   }
-  return { P, T, doc, run };
+  return { P, T, doc, run, IMG };
 })();
 
 /* Bản HTML cùng giao diện với DW, dùng để xem trước báo cáo trên màn hình */
@@ -750,4 +855,4 @@ function buildRepDoc(kind, H, units, date, ctx, W, o) {
   return W.doc(b, { landscape: true, m: { t: 1440, b: 1134, l: 1440, r: 1440 } });
 }
 
-if (typeof module !== 'undefined') module.exports = { buildPL01, PL_DEST, LUNAR, lunarText, amNote, isTetHol, extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
+if (typeof module !== 'undefined') module.exports = { buildSumDoc, sumCharts, sumData, repStats, DW, DH, buildPL01, PL_DEST, LUNAR, lunarText, amNote, isTetHol, extNameHits, unitStates, unitStrings, shiftKeys, dayKeys, PLANTS, PFIELDS, plantVal, repOf, buildRepDoc, repSections, optGroup, otHours, shiftOt, fh, buildPRJ, prjOn, buildPX, outsideRows, PX, PXI, toStaff, defaultUnit, normUnit, dutyMap, otRows, checkUnit, buildDK01, buildDK02, buildDK03, buildDK06, buildOT, rkey, caList };
