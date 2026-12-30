@@ -2236,6 +2236,7 @@ const ACT = {
 };
 const setPath = (o, path, v) => { const ks = path.split('.'); let x = o; ks.slice(0, -1).forEach(k => { x[k] = x[k] ?? (isNaN(+k) ? {} : []); x = x[k]; }); x[ks[ks.length - 1]] = v; };
 const CH = {
+  repFree: el => { mutUnit(el.dataset.px, u => { if (el.checked) u.repFree = true; else delete u.repFree; }); toast(el.checked ? `Đã mở khoá báo cáo cho ${PXI[el.dataset.px].short}.` : `Đã khoá lại báo cáo theo ca cho ${PXI[el.dataset.px].short}.`); },
   repUnlock: el => { const key = curRepKey(); mutUnit(el.dataset.px, u => { u.repUnlock = u.repUnlock || {}; if (el.checked) u.repUnlock[key] = true; else delete u.repUnlock[key]; }); },
   otTop: el => { S.otTop = +el.value; render(); },
   histYear: el => { S.panel.year = +el.value; openHist(S.panel.sid); },
@@ -2340,7 +2341,7 @@ function shiftSpan(key) { const [d, c] = key.split('|'); return c === 'c1' ? `Ca
 const REP_GRACE_H = 2;
 function shiftStart(key) { const [d, c] = key.split('|'); const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, c === 'c1' ? 7 : 19, 0, 0); }
 function repPhase(key) { const s = shiftStart(key).getTime(), n = Date.now(); return n < s ? 'future' : n < s + (12 + REP_GRACE_H) * 3600e3 ? 'open' : 'closed'; }
-function repUnlocked(px, key) { const u = U(px); return !!(u.repUnlock && u.repUnlock[key]); }
+function repUnlocked(px, key) { const u = U(px); return !!(u.repFree || (u.repUnlock && u.repUnlock[key])); }
 function repLockMsg(px, key) { if (isAdmin()) return ''; const ph = repPhase(key); if (ph === 'open' || repUnlocked(px, key)) return ''; return ph === 'future' ? 'Chưa tới ca này nên chưa nhập được báo cáo.' : 'Ca này đã kết thúc, báo cáo đã khoá. Cần sửa thì liên hệ Phòng KT-AT mở khoá.'; }
 function canEditRep(px, key) { return (isAdmin() || myPx() === px) && !repLockMsg(px, key || curRepKey()); }
 function mutRep(px, date, fn) { if (!canEditRep(px, date)) { toast(repLockMsg(px, date) || 'Không có quyền sửa báo cáo này.'); render(); return; } mutUnit(px, u => { u.rep = u.rep || {}; const r = u.rep[date] = u.rep[date] || {}; fn(r, u); }); }
@@ -2350,7 +2351,8 @@ function viewRep(px) {
   const mates = PX.filter(p => p.area === PXI[px].area && p.id !== px).map(p => p.short);
   let html = `<section class="card stack"><div class="row between"><div><h2>Báo cáo ca trực · ${shiftLabel(date)}/${date.slice(0, 4)}${amNote(date.split('|')[0], h)}</h2><p class="hint">${shiftSpan(date)}. Phân xưởng chỉ nhập được ca đang trực (● ); báo cáo tự khoá ${REP_GRACE_H} giờ sau khi hết ca (🔒), ca chưa tới cũng bị khoá. Phòng KT-AT gộp ca ngày và ca đêm thành báo cáo ngày gửi TCT và báo cáo nội bộ.</p></div>${repShiftBar()}</div>
     ${lockMsg ? `<div class="note warn" style="padding:8px 12px;border-radius:8px;background:#FFF4E0;color:#7A4B00;font-weight:500">🔒 ${esc(lockMsg)}</div>` : ''}
-    ${isAdmin() && repPhase(date) !== 'open' ? `<label class="hint row" style="gap:6px"><input type="checkbox" id="repunl" data-ch="repUnlock" data-px="${px}" ${repUnlocked(px, date) ? 'checked' : ''}> Mở khoá ca này cho ${esc(PXI[px].short)} nhập/sửa báo cáo</label>` : ''}<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
+    ${isAdmin() ? `<label class="hint row" style="gap:6px"><input type="checkbox" id="repfree" data-ch="repFree" data-px="${px}" ${U(px).repFree ? 'checked' : ''}> Mở khoá báo cáo tất cả các ca cho ${esc(PXI[px].short)} (không khoá theo giờ ca trực)</label>` : ''}
+    ${isAdmin() && repPhase(date) !== 'open' && !U(px).repFree ? `<label class="hint row" style="gap:6px"><input type="checkbox" id="repunl" data-ch="repUnlock" data-px="${px}" ${repUnlocked(px, date) ? 'checked' : ''}> Mở khoá ca này cho ${esc(PXI[px].short)} nhập/sửa báo cáo</label>` : ''}<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="repPrevPx" data-px="${px}" data-scope="shift">Xem trước & xuất báo cáo ca này</button><button class="btn" data-act="repPrevPx" data-px="${px}" data-scope="day">Báo cáo cả ngày ${dm(date.split('|')[0])} (gộp ca ngày, ca đêm)</button></div></section>`;
   if (plants.length) html += `<section class="card stack"><h2>1. Tình hình nhà máy</h2><p class="hint">Bấm tên tổ máy ở cột Vận hành, Dự phòng hoặc Sửa chữa để chọn trạng thái (bấm lại để bỏ chọn). Ô chưa sửa lấy theo ca trước (hoặc mặc định "Bình thường"). ${mates.length ? `${esc(mates.join(', '))} cùng cập nhật bảng này; ứng dụng lấy nội dung sửa sau cùng.` : ''}</p>
     <div class="tbl" style="overflow-x:auto"><table class="list rept"><thead><tr><th>Nhà máy</th>${PFIELDS.map(f => `<th>${f[1]}</th>`).join('')}</tr></thead><tbody>${plants.map(p => { const pv = plantVal(units, h, date, p.k);
       const src = pv.from && pv.from !== date ? `theo ${shiftLabel(pv.from).toLowerCase()}` : pv.by && pv.by !== px ? `${PXI[pv.by].short} cập nhật` : pv.from ? '' : 'mặc định';
