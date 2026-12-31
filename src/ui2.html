@@ -1347,6 +1347,8 @@ const REP_GRACE_H = 2;
 function shiftStart(key) { const [d, c] = key.split('|'); const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd, c === 'c1' ? 7 : 19, 0, 0); }
 function repPhase(key) { const s = shiftStart(key).getTime(), n = Date.now(); return n < s ? 'future' : n < s + (12 + REP_GRACE_H) * 3600e3 ? 'open' : 'closed'; }
 function repUnlocked(px, key) { const u = U(px); return !!(u.repFree || (u.repUnlock && u.repUnlock[key])); }
+/* Tự mở/khoá báo cáo khi tới giờ ca mà không cần tải lại trang */
+setInterval(() => { try { const h = H(); if (!h) return; const sig = shiftKeys(h).map(repPhase).join(); if (S._ph === undefined) { S._ph = sig; return; } if (sig === S._ph) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; S._ph = sig; render(); } catch (e) {} }, 60000);
 function repLockMsg(px, key) { if (isAdmin()) return ''; const ph = repPhase(key); if (ph === 'open' || repUnlocked(px, key)) return ''; return ph === 'future' ? 'Chưa tới ca này nên chưa nhập được báo cáo.' : 'Ca này đã kết thúc, báo cáo đã khoá. Cần sửa thì liên hệ Phòng KT-AT mở khoá.'; }
 function canEditRep(px, key) { return (isAdmin() || myPx() === px) && !repLockMsg(px, key || curRepKey()); }
 function mutRep(px, date, fn) { if (!canEditRep(px, date)) { toast(repLockMsg(px, date) || 'Không có quyền sửa báo cáo này.'); render(); return; } mutUnit(px, u => { u.rep = u.rep || {}; const r = u.rep[date] = u.rep[date] || {}; fn(r, u); }); }
