@@ -1128,7 +1128,7 @@ const ACT = {
   repDate: el => { S.repDate = el.dataset.v; render(); },
   repAdd: el => { mutRep(el.dataset.px, curRepKey(), r => { r.works = r.works || []; r.works.push({ t: '', loc: '', st: 'done', note: '' }); }); setTimeout(() => { const l = document.querySelectorAll('textarea[id^=rw_]'); if (l.length) l[l.length - 1].focus(); }, 30); },
   repDel: el => mutRep(el.dataset.px, curRepKey(), r => { (r.works || []).splice(+el.dataset.i, 1); }),
-  repCopy: el => { const ks = shiftKeys(H()), key = curRepKey(), ki = ks.indexOf(key); const prev = repOf(U(el.dataset.px), ks[ki - 1]).works || []; const run = prev.filter(w => w.t && w.st === 'run');
+  repCopy: el => { const key = curRepKey(); const pk = prevContig(H(), key); if (!pk) return; const prev = repOf(U(el.dataset.px), pk).works || []; const run = prev.filter(w => w.t && w.st === 'run');
     if (!run.length) { toast('Ca trước không có việc đang thực hiện.'); return; }
     mutRep(el.dataset.px, key, r => { r.works = r.works || []; const have = new Set(r.works.map(w => w.t)); run.forEach(w => { if (!have.has(w.t)) r.works.push(clone(w)); }); }); toast(`Đã chép ${run.length} việc đang thực hiện.`); },
   repShift: el => { S.repKey = el.dataset.v; render(); },
@@ -1372,7 +1372,7 @@ function viewRep(px) {
     <label class="field"><span>Vi phạm AT-VSLĐ, PCCN, ATGT, TNGT (nếu có)</span><textarea id="ratv" rows="2" data-ch="repTxt" data-px="${px}" data-f="atv" ${dis}>${esc(r.atv || '')}</textarea></label></section>`;
   const gsel = (w, i) => px === 'cc-vt' || px === 'cd-vt' ? `<select id="rg_${i}" data-ch="repWork" data-px="${px}" data-i="${i}" data-f="g" ${dis} aria-label="Nhà máy">${['NMNĐ VT2', 'NMNĐ VT4'].map((t, g) => `<option value="${g}" ${(w.g || 0) === g ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '';
   html += `<section class="card stack"><div class="row between"><h2>${plants.length ? 3 : 2}. Các công tác trong ca (${works.filter(w => w.t).length})</h2>
-      ${ed && di > 0 ? `<button class="btn sm" data-act="repCopy" data-px="${px}">Chép việc đang thực hiện từ ${shiftLabel(ks[di - 1]).toLowerCase()}</button>` : ''}</div>
+      ${ed && prevContig(h, date) ? `<button class="btn sm" data-act="repCopy" data-px="${px}">Chép việc đang thực hiện từ ${shiftLabel(prevContig(h, date)).toLowerCase()}</button>` : ''}</div>
     ${works.length ? `<div class="tbl scroll"><table class="list repw"><thead><tr><th>#</th><th>Nội dung công tác</th><th>Vị trí</th>${gsel({}, -1) ? '<th>Nhà máy</th>' : ''}<th>Kết quả</th><th>Ghi chú</th><th></th></tr></thead><tbody>${works.map((w, i) => `<tr>
       <td>${i + 1}</td><td><textarea id="rw_${i}" rows="1" data-ch="repWork" data-px="${px}" data-i="${i}" data-f="t" ${dis} aria-label="Nội dung công tác ${i + 1}">${esc(w.t || '')}</textarea></td>
       <td><input id="rl_${i}" type="text" value="${esc(w.loc || '')}" data-ch="repWork" data-px="${px}" data-i="${i}" data-f="loc" ${dis} aria-label="Vị trí" style="width:110px"></td>

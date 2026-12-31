@@ -756,9 +756,13 @@ const shiftKeys = H => H.days.flatMap(d => caList(d).map(c => `${d.date}|${c}`))
 const dayKeys = (H, date) => { const d = H.days.find(x => x.date === date); return d ? caList(d).map(c => `${date}|${c}`) : []; };
 const shiftLabel = key => { const [d, c] = key.split('|'); return `${c === 'c1' ? 'Ca ngày' : 'Ca đêm'} ${dm(d)}`; };
 /* Giá trị một nhà máy tại một ca (hoặc cuối ngày nếu truyền ngày): lấy bản sửa sau cùng của các PX cùng khu vực; ca chưa nhập thì lấy ca trước */
+/* Đợt trực liên tục: các ca nối tiếp nhau (cách 12 giờ). Ngày nghỉ không liền nhau (vd 25/12 rồi 31/12) bắt đầu đợt mới, báo cáo nhập lại từ đầu. */
+const shiftT = key => { const [d, c] = key.split('|'); const [y, m, dd] = d.split('-').map(Number); return Date.UTC(y, m - 1, dd, c === 'c1' ? 7 : 19); };
+function prevContig(H, key) { const all = shiftKeys(H); const i = all.indexOf(key); return i > 0 && shiftT(key) - shiftT(all[i - 1]) === 12 * 3600e3 ? all[i - 1] : null; }
+function segKeys(H, key) { const out = [key]; let k = key; while ((k = prevContig(H, k))) out.push(k); return out; }
 function plantVal(units, H, key, k) {
   const pl = PLANTS.find(p => p.k === k); const ids = PX.filter(p => p.area === pl.a).map(p => p.id);
-  const all = shiftKeys(H); const end = key.includes('|') ? key : (dayKeys(H, key).slice(-1)[0] || key); const keys = all.filter(x => x <= end).reverse();
+  const all = shiftKeys(H); const end = key.includes('|') ? key : (dayKeys(H, key).slice(-1)[0] || key); const keys = all.includes(end) ? segKeys(H, end) : all.filter(x => x <= end).reverse();
   for (const d of keys) { let best = null, by = null; ids.forEach(id => { const e = (repOf(units[id], d).plants || {})[k]; if (e && (!best || (e.ts || 0) > (best.ts || 0))) { best = e; by = id; } }); if (best) return { v: Object.assign(plantDef(k), best), from: d, by }; }
   return { v: plantDef(k), from: null, by: null };
 }
